@@ -18,6 +18,10 @@ English · [中文](README.md)
 
 </div>
 
+Press `⌥Space` anywhere to bring up the Spotlight-style floating search bar while OI stays quietly in the menu bar:
+
+![OI floating search bar](docs/images/launcher-bar.png)
+
 ## Features
 
 ### Launcher
@@ -28,11 +32,23 @@ English · [中文](README.md)
 - **URLs and web search**: type `github.com` or `localhost:3000` and press Enter to open it; `⌘Enter` searches the current input with Bing, Google, Baidu, or DuckDuckGo.
 - **Result actions**: `⌘F` shows in Finder, `⌘Y` previews with Quick Look, and `⌘K` opens quick actions (Copy Path, Copy Bundle ID, Open in Terminal, Open With).
 
+Type to match apps and files in real time—ranked by match tier and usage frequency, ready to open with `Enter`:
+
+![Launcher search results](docs/images/launcher-search.png)
+
 ### AI and translation
 
 - **Quick AI**: press `Tab` in the panel to ask a question, then keep asking follow-ups; reopen within 5 minutes of hiding the panel to pick up the conversation. Works with any OpenAI-compatible API (including local models such as Ollama) and streams Markdown answers.
 - **Translator**: force click on the trackpad to translate the word under the pointer, or press `⌥D` to translate the selected text (the clipboard when nothing is selected). The translation streams into a bubble next to the original; bubbles can be dragged and pinned, and the original can be read aloud offline with the system voice.
 - **Screenshot translation**: for text you can't select, such as images or video subtitles, press `⌥S` and select an area of the screen. The text is recognized on your Mac, then translated.
+
+Press `Tab` in the panel to switch into Quick AI for streaming answers and follow-up questions, then press `Enter` to copy the latest reply and close:
+
+![Quick AI conversation view](docs/images/quick-ai.png)
+
+Select text in any app and press `⌥D` (or force click a word on the trackpad) to stream the translation into a bubble next to the original—with pinning, offline speech, and `Enter` to copy:
+
+![Translator bubble](docs/images/translator-bubble.png)
 
 ### More
 
