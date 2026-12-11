@@ -38,7 +38,7 @@ Type to match apps and files in real time—ranked by match tier and usage frequ
 
 ### AI and translation
 
-- **Quick AI**: press `Tab` in the panel to ask a question, then keep asking follow-ups; reopen within 5 minutes of hiding the panel to pick up the conversation. Works with any OpenAI-compatible API (including local models such as Ollama) and streams Markdown answers.
+- **Quick AI (Chat / Agent modes)**: press `Tab` in the panel to cycle through Search, Chat, and Agent (or `⇧Tab` inside Quick AI to switch directly). Chat connects directly to any OpenAI-compatible API (including local Ollama) for fast streaming Markdown Q&A; Agent connects to your cloud OIMate server with live tool progress, manual approvals (`⌘↩` allow / `⌘⌫` deny), persistent cloud sessions, history switching, and `/compact` context compaction.
 - **Translator**: force click on the trackpad to translate the word under the pointer, or press `⌥D` to translate the selected text (the clipboard when nothing is selected). The translation streams into a bubble next to the original; bubbles can be dragged and pinned, and the original can be read aloud offline with the system voice.
 - **Screenshot translation**: for text you can't select, such as images or video subtitles, press `⌥S` and select an area of the screen. The text is recognized on your Mac, then translated.
 
@@ -54,7 +54,7 @@ Select text in any app and press `⌥D` (or force click a word on the trackpad) 
 
 - English and Simplified Chinese interface: follows the system language, or pick one in Settings → General → Language.
 - Launch at login; the launcher, translate, and screenshot translate shortcuts can all be changed.
-- Quick AI and the translator can use different APIs and models; API keys are stored in the keychain.
+- Quick AI (Chat / Agent) and the translator use separate endpoints; API keys and the OIMate API token are stored separately in the keychain.
 - **Check for Updates…** in the menu bar looks for a new version on GitHub and shows the release notes.
 
 ## Installation
@@ -91,7 +91,8 @@ In the launcher panel:
 | `↑` / `↓` | Move the selection |
 | `Enter` | Open the app, file, or URL; copy when a query result is selected |
 | `⌘Enter` | Search the web for the current input |
-| `Tab` | Enter / leave Quick AI |
+| `Tab` | Cycle through Search, Quick AI Chat, and Agent |
+| `⇧Tab` | Switch directly between Chat and Agent inside Quick AI |
 | `⌘F` | Show in Finder; copy when a query result or URL is selected |
 | `⌘Y` | Quick Look preview |
 | `⌘K` | Quick actions menu |
@@ -114,10 +115,10 @@ Matches fall into 8 tiers: exact → name prefix → word prefix → bundle name
 
 ## Setting up Quick AI and the translator
 
-Enter the API endpoint, model, and API key in **Settings… → Quick AI** and **Settings… → Translator**:
+Configure endpoints in **Settings… → Quick AI** and **Settings… → Translator**:
 
-- The endpoint is the address of an OpenAI-compatible service, such as `https://api.openai.com/v1`; for a local Ollama, use `http://localhost:11434/v1` and leave the API key empty.
-- Click **Test Connection** to check the endpoint and API key, or **Fetch Models** to pick a model from the service's model list.
+- **Chat mode & Translator**: enter an OpenAI-compatible endpoint such as `https://api.openai.com/v1`; for local Ollama, use `http://localhost:11434/v1` and leave the API key empty. Click **Test Connection** or **Fetch Models** to verify and choose a model.
+- **Agent mode (OIMate)**: enter your cloud OIMate server URL and Bearer token, pick an approval mode (Follow Server / Auto Approve / Manual Approval), and click **Test Connection** to verify `/v1/health`.
 - For translation, a fast model without thinking works best, or set the reasoning effort to `low`.
 
 ## Permissions and privacy
