@@ -33,6 +33,7 @@ final class SettingsWindowController {
         viewModel.refreshPermissionStatus()
         viewModel.reloadQuickAIAPIKey()
         viewModel.reloadTranslationAPIKey()
+        viewModel.reloadOIMateAPIToken()
         let window = self.window ?? makeWindow()
         self.window = window
         setActivationPolicy(.regular)
@@ -87,6 +88,7 @@ final class SettingsWindowController {
                 MainActor.assumeIsolated {
                     self?.viewModel.commitQuickAIAPIKey()
                     self?.viewModel.commitTranslationAPIKey()
+                    self?.viewModel.commitOIMateAPIToken()
                 }
             }
         }

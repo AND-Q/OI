@@ -39,7 +39,10 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .search:
             ["文件与文件夹搜索", "启动历史排序", "网页搜索引擎"]
         case .quickAI:
-            ["接口地址", "模型", "获取模型", "思考强度", "API Key", "测试连接"]
+            [
+                "Chat 模式", "接口地址", "模型", "获取模型", "思考强度", "API Key", "测试连接",
+                "Agent 模式", "OIMate", "服务地址", "API Token", "审批模式",
+            ]
         case .translator:
             [
                 "取词与快捷键", "触控板用力点按取词", "翻译快捷键", "截图翻译快捷键",

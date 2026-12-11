@@ -35,7 +35,11 @@ struct AppDependencies {
             account: KeychainAPIKeyStore.translatorAccount,
             initialValueAccount: KeychainAPIKeyStore.quickAIAccount
         )
+        let oimateKeyStore = KeychainAPIKeyStore(
+            account: KeychainAPIKeyStore.oimateAccount
+        )
         let aiClient = OpenAICompatibleAIClient()
+        let oimateClient = OIMateClient()
         let translatorEnvironment = SystemTranslatorEnvironment()
         let textCapturer = AccessibilityTextCapturer()
         let launcherViewModel = LauncherViewModel(
@@ -51,6 +55,11 @@ struct AppDependencies {
                 answerer: aiClient,
                 settingsStore: settingsStore,
                 keyStore: quickAIKeyStore
+            ),
+            manageAgentSession: ManageAgentSession(
+                service: oimateClient,
+                settingsStore: settingsStore,
+                keyStore: oimateKeyStore
             ),
             usageStore: usageStore,
             settingsStore: settingsStore,
@@ -76,9 +85,11 @@ struct AppDependencies {
                 loginItemController: SMAppServiceLoginItemController(),
                 quickAIKeyStore: quickAIKeyStore,
                 translatorKeyStore: translatorKeyStore,
+                oimateKeyStore: oimateKeyStore,
                 translatorEnvironment: translatorEnvironment,
                 appLanguageController: UserDefaultsAppLanguageController(),
-                listAIModels: ListAIModels(lister: aiClient)
+                listAIModels: ListAIModels(lister: aiClient),
+                checkAgentHealth: CheckAgentHealth(service: oimateClient)
             ),
             settingsStore: settingsStore,
             iconProvider: WorkspaceIconProvider(),

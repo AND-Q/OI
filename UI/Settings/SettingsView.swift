@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject var viewModel: SettingsViewModel
     @FocusState private var isAPIKeyFocused: Bool
     @FocusState private var isTranslationAPIKeyFocused: Bool
+    @FocusState private var isOIMateAPITokenFocused: Bool
     @State private var selection: SettingsCategory? = .general
     @State private var searchText = ""
 
@@ -28,9 +29,10 @@ struct SettingsView: View {
                 selection = oldValue
                 return
             }
-            // 切换分类时 API Key 输入框随页面移除，不会触发失焦保存，先保存已输入的内容。
+            // 切换分类时 API Key / Token 输入框随页面移除，不会触发失焦保存，先保存已输入的内容。
             viewModel.commitQuickAIAPIKey()
             viewModel.commitTranslationAPIKey()
+            viewModel.commitOIMateAPIToken()
         }
         // 最小尺寸放得下左右两栏，窗口可拉大与全屏；内容在各页内滚动，窗口不跟随内容的理想高度
         // （见 SettingsWindowController 的 sizingOptions）。
@@ -75,7 +77,7 @@ struct SettingsView: View {
             case .search:
                 searchSection
             case .quickAI:
-                quickAISection
+                quickAISections
             case .translator:
                 translatorSections
             case .environment:
@@ -168,7 +170,8 @@ struct SettingsView: View {
         }
     }
 
-    private var quickAISection: some View {
+    @ViewBuilder
+    private var quickAISections: some View {
         Section {
             TextField(
                 "接口地址",
@@ -192,14 +195,49 @@ struct SettingsView: View {
                     if !isFocused { viewModel.commitQuickAIAPIKey() }
                 }
             AIEndpointCheckRows(viewModel: viewModel, target: .quickAI)
+        } header: {
+            Text("Chat 模式（直连大模型）")
         } footer: {
             Text(
                 """
-                在启动器中按 Tab 进入 Quick AI，输入问题后按回车提问。兼容 OpenAI Chat Completions 接口，\
-                也可填写 Ollama 等本地服务（如 http://localhost:11434/v1）。提问内容会发送到所填地址，API Key 保存在钥匙串中。\
-                思考强度对应接口的 reasoning_effort 参数，常见取值为 low、medium、high，各服务支持的取值不同；\
-                留空则不发送，不支持该参数的服务可能报错。\
-                「获取模型」与「测试连接」用当前填写的地址与 API Key 读取服务的模型列表，不发送提问。
+                在启动器中按 Tab 依次在搜索、Chat 与 Agent 之间循环切换（Quick AI 内部也可用 ⇧Tab 直切 Chat / Agent）。\
+                Chat 模式直连 OpenAI Chat Completions 兼容接口或 Ollama 等本地服务，适合极速问答；API Key 保存在钥匙串中。\
+                思考强度对应接口的 reasoning_effort 参数，留空则不发送。
+                """
+            )
+        }
+
+        Section {
+            TextField(
+                "服务地址",
+                text: $viewModel.settings.agentBaseURL,
+                prompt: Text(verbatim: "https://agent.example.com")
+            )
+            .autocorrectionDisabled()
+            if viewModel.isAgentBaseURLPlaintext {
+                Label("API Token 与对话内容将明文传输", systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            SecureField("API Token", text: oimateAPIToken, prompt: Text("OIMate Bearer Token"))
+                .focused($isOIMateAPITokenFocused)
+                .onSubmit { viewModel.commitOIMateAPIToken() }
+                .onChange(of: isOIMateAPITokenFocused) { _, isFocused in
+                    if !isFocused { viewModel.commitOIMateAPIToken() }
+                }
+            Picker("审批模式", selection: $viewModel.settings.agentApprovalPreference) {
+                ForEach(AgentApprovalPreference.allCases) { preference in
+                    Text(preference.displayName).tag(preference)
+                }
+            }
+            AgentEndpointCheckRows(viewModel: viewModel)
+        } header: {
+            Text("Agent 模式（OIMate）")
+        } footer: {
+            Text(
+                """
+                连接云端 OIMate 服务，支持工具调用、云端会话持久化与人工审批。模型与工具由服务端配置，\
+                API Token 独立保存在钥匙串中。「测试连接」会调用 /v1/health 校验地址、鉴权并读取云端运行概览。
                 """
             )
         }
@@ -412,6 +450,13 @@ struct SettingsView: View {
         )
     }
 
+    private var oimateAPIToken: Binding<String> {
+        Binding(
+            get: { viewModel.oimateAPIToken },
+            set: { viewModel.setOIMateAPIToken($0) }
+        )
+    }
+
     @ViewBuilder
     private func shortcutNoticeRow(_ notice: GlobalShortcutNotice) -> some View {
         switch notice {
@@ -541,6 +586,52 @@ private struct AIModelPicker: View {
         }
         .padding(12)
         .frame(width: 300)
+    }
+}
+
+/// OIMate 云端 Agent 的「测试连接」行：调用 `GET /v1/health` 展示模型名、可用工具数与默认审批模式。
+private struct AgentEndpointCheckRows: View {
+    @ObservedObject var viewModel: SettingsViewModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Spacer()
+            Button("测试连接") {
+                viewModel.checkAgentConnection()
+            }
+        }
+        .disabled(viewModel.agentHealthStatus == .checking)
+        if let status = viewModel.agentHealthStatus {
+            statusRow(status)
+        }
+    }
+
+    @ViewBuilder
+    private func statusRow(_ status: SettingsViewModel.AgentHealthStatus) -> some View {
+        switch status {
+        case .checking:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在连接…")
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        case .connected(let health):
+            let approvalLabel = health.approvalMode == "manual"
+                ? String(localized: "手动确认")
+                : String(localized: "自动审批")
+            Label(
+                "连接成功 · \(health.model) · \(health.toolsCount) 个工具 · 默认\(approvalLabel)",
+                systemImage: "checkmark.circle.fill"
+            )
+            .font(.footnote)
+            .foregroundStyle(.green)
+        case .failed(let reason):
+            Label("连接失败：\(reason)", systemImage: "xmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(.red)
+        }
     }
 }
 

@@ -31,6 +31,9 @@ final class SettingsViewModel: ObservableObject {
             where settings[keyPath: target.baseURL] != oldValue[keyPath: target.baseURL] {
                 resetAIEndpointCheck(target)
             }
+            if settings.agentBaseURL != oldValue.agentBaseURL {
+                resetAgentHealthCheck()
+            }
         }
     }
     /// 开机自启动的开关状态来自系统登录项，而非持久化存储。
@@ -45,6 +48,10 @@ final class SettingsViewModel: ObservableObject {
     @Published private(set) var quickAIAPIKey = ""
     /// 划词翻译的 API Key，与 Quick AI 的分开存放，读取时机同上。
     @Published private(set) var translationAPIKey = ""
+    /// OIMate 云端 Agent 的 API Token，独立存放在钥匙串账户中，读取时机同上。
+    @Published private(set) var oimateAPIToken = ""
+    /// OIMate「测试连接」（`GET /v1/health`）的结果；未检查或输入改动后为 nil。
+    @Published private(set) var agentHealthStatus: AgentHealthStatus?
     /// 辅助功能权限由系统持有，设置窗口展示或重新获得焦点时刷新（用户可能刚在系统设置中授权）。
     @Published private(set) var isAccessibilityTrusted: Bool
     /// 截图翻译所需的屏幕录制权限，刷新时机同上。
@@ -58,6 +65,11 @@ final class SettingsViewModel: ObservableObject {
     /// 划词翻译接口地址的明文提示，规则同上。
     var isTranslationBaseURLPlaintext: Bool {
         AIEndpointConfiguration.isPlaintextOverPublicNetwork(baseURLString: settings.translationBaseURL)
+    }
+
+    /// OIMate 服务地址经 http 访问公网主机时为 true，设置面板据此提示明文传输。
+    var isAgentBaseURLPlaintext: Bool {
+        AIEndpointConfiguration.isPlaintextOverPublicNetwork(baseURLString: settings.agentBaseURL)
     }
 
     /// 由 AppCoordinator 注入：把呼出快捷键切换为给定组合并接管按键处理，
@@ -78,36 +90,45 @@ final class SettingsViewModel: ObservableObject {
     private let loginItemController: any LoginItemControlling
     private let quickAIKeyStore: any APIKeyStoring
     private let translatorKeyStore: any APIKeyStoring
+    private let oimateKeyStore: any APIKeyStoring
     private let translatorEnvironment: any TranslatorEnvironmentHandling
     private let appLanguageController: any AppLanguageControlling
     /// OI 启动时界面实际使用的语言（简体中文或英文）。
     private let launchInterfaceLanguage: AppLanguage
     private let listAIModels: ListAIModels?
+    private let checkAgentHealth: CheckAgentHealth?
     private var savedQuickAIAPIKey = ""
     private var savedTranslationAPIKey = ""
+    private var savedOIMateAPIToken = ""
     /// 「测试连接」与「获取模型」的结果；未检查或输入已改动时没有条目。
     @Published private var aiEndpointChecks: [AIEndpointTarget: AIEndpointCheck] = [:]
     private var aiEndpointCheckTasks: [AIEndpointTarget: Task<Void, Never>] = [:]
     private var aiEndpointCheckGenerations: [AIEndpointTarget: Int] = [:]
+    private var agentHealthTask: Task<Void, Never>?
+    private var agentHealthGeneration = 0
 
     init(
         settingsStore: any AppSettingsStoring,
         loginItemController: any LoginItemControlling,
         quickAIKeyStore: any APIKeyStoring = MemoryAPIKeyStore(),
         translatorKeyStore: any APIKeyStoring = MemoryAPIKeyStore(),
+        oimateKeyStore: any APIKeyStoring = MemoryAPIKeyStore(),
         translatorEnvironment: any TranslatorEnvironmentHandling = MemoryTranslatorEnvironment(),
         appLanguageController: any AppLanguageControlling = MemoryAppLanguageController(),
-        listAIModels: ListAIModels? = nil
+        listAIModels: ListAIModels? = nil,
+        checkAgentHealth: CheckAgentHealth? = nil
     ) {
         self.settingsStore = settingsStore
         self.loginItemController = loginItemController
         self.quickAIKeyStore = quickAIKeyStore
         self.translatorKeyStore = translatorKeyStore
+        self.oimateKeyStore = oimateKeyStore
         self.translatorEnvironment = translatorEnvironment
         self.appLanguageController = appLanguageController
         self.launchInterfaceLanguage = appLanguageController.interfaceLanguage(for: appLanguageController.language)
         self.appLanguage = appLanguageController.language
         self.listAIModels = listAIModels
+        self.checkAgentHealth = checkAgentHealth
         self.settings = settingsStore.load()
         let status = loginItemController.status
         self.isLaunchAtLoginEnabled = status != .notRegistered
@@ -245,6 +266,54 @@ final class SettingsViewModel: ObservableObject {
     func reloadTranslationAPIKey() {
         translationAPIKey = translatorKeyStore.load() ?? ""
         savedTranslationAPIKey = translationAPIKey
+    }
+
+    /// OIMate API Token 的输入，保存时机同 API Key，见 `commitOIMateAPIToken()`。
+    func setOIMateAPIToken(_ token: String) {
+        guard token != oimateAPIToken else { return }
+        oimateAPIToken = token
+        resetAgentHealthCheck()
+    }
+
+    func commitOIMateAPIToken() {
+        commit(oimateAPIToken, savedAs: &savedOIMateAPIToken, to: oimateKeyStore)
+    }
+
+    func reloadOIMateAPIToken() {
+        oimateAPIToken = oimateKeyStore.load() ?? ""
+        savedOIMateAPIToken = oimateAPIToken
+    }
+
+    /// OIMate「测试连接」的状态。
+    enum AgentHealthStatus: Equatable {
+        case checking
+        case connected(AgentHealth)
+        case failed(String)
+    }
+
+    /// 用当前填写的 OIMate 服务地址与 API Token 调用 `GET /v1/health` 校验连通性与鉴权。
+    @discardableResult
+    func checkAgentConnection() -> Task<Void, Never>? {
+        guard let checkAgentHealth else { return nil }
+        resetAgentHealthCheck()
+        let generation = agentHealthGeneration
+        let baseURLString = settings.agentBaseURL
+        let token = oimateAPIToken
+        agentHealthStatus = .checking
+        let task = Task { [weak self] in
+            let status: AgentHealthStatus
+            do {
+                let health = try await checkAgentHealth.execute(baseURLString: baseURLString, token: token)
+                status = .connected(health)
+            } catch {
+                status = .failed(SettingsViewModel.agentCheckFailureMessage(for: error))
+            }
+            guard let self, self.agentHealthGeneration == generation else { return }
+            self.agentHealthStatus = status
+            self.agentHealthTask = nil
+        }
+        agentHealthTask = task
+        return task
     }
 
     /// 设置窗口打开时同步系统真实状态：用户可能直接在系统设置中批准或移除了登录项。
@@ -471,6 +540,24 @@ final class SettingsViewModel: ObservableObject {
         switch error as? ApplicationError {
         case .aiNotConfigured?: String(localized: "请先填写有效的接口地址")
         case .aiRequestFailed(let reason)?: reason
+        default: String(localized: "连接失败，请重试")
+        }
+    }
+
+    private func resetAgentHealthCheck() {
+        agentHealthTask?.cancel()
+        agentHealthTask = nil
+        agentHealthGeneration += 1
+        if agentHealthStatus != nil {
+            agentHealthStatus = nil
+        }
+    }
+
+    private static func agentCheckFailureMessage(for error: Error) -> String {
+        switch error as? ApplicationError {
+        case .agentNotConfigured?: String(localized: "请先填写有效的服务地址与 API Token")
+        case .agentUnauthorized?: String(localized: "API Token 无效或没有权限（401）")
+        case .agentRequestFailed(let reason)?: reason
         default: String(localized: "连接失败，请重试")
         }
     }

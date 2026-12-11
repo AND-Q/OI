@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "(%lld 项异常)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(%lld issues)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(%lld 项异常)"
+          }
+        }
+      }
+    },
     "%@ · 按回车复制" : {
       "localizations" : {
         "en" : {
@@ -17,6 +33,22 @@
         }
       }
     },
+    "%@（%lld 步）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (%lld steps)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（%lld 步）"
+          }
+        }
+      }
+    },
     "%@（默认）" : {
       "localizations" : {
         "en" : {
@@ -29,6 +61,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@（默认）"
+          }
+        }
+      }
+    },
+    "Agent 模式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent Mode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 模式"
+          }
+        }
+      }
+    },
+    "Agent 模式（OIMate）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent Mode (OIMate)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 模式（OIMate）"
+          }
+        }
+      }
+    },
+    "Agent 请求失败：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent request failed: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 请求失败：%@"
           }
         }
       }
@@ -97,6 +177,86 @@
         }
       }
     },
+    "API Token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Token"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Token"
+          }
+        }
+      }
+    },
+    "API Token 与对话内容将明文传输" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The API token and conversation will be sent unencrypted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Token 与对话内容将明文传输"
+          }
+        }
+      }
+    },
+    "API Token 无效或没有权限（401）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid API token or permission denied (401)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Token 无效或没有权限（401）"
+          }
+        }
+      }
+    },
+    "Chat 模式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat Mode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat 模式"
+          }
+        }
+      }
+    },
+    "Chat 模式（直连大模型）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat Mode (Direct LLM)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat 模式（直连大模型）"
+          }
+        }
+      }
+    },
     "GitHub 暂时限制了访问次数，请稍后再试。" : {
       "localizations" : {
         "en" : {
@@ -125,6 +285,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub 返回错误（状态码 %lld），请稍后再试。"
+          }
+        }
+      }
+    },
+    "iCloud 云盘" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Drive"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 云盘"
           }
         }
       }
@@ -177,18 +353,98 @@
         }
       }
     },
-    "iCloud 云盘" : {
+    "OIMate" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud Drive"
+            "value" : "OIMate"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud 云盘"
+            "value" : "OIMate"
+          }
+        }
+      }
+    },
+    "OIMate API Token 无效或没有权限，请检查「设置… → Quick AI」。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid OIMate API token or permission denied. Check Settings… → Quick AI."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OIMate API Token 无效或没有权限，请检查「设置… → Quick AI」。"
+          }
+        }
+      }
+    },
+    "OIMate Bearer Token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OIMate Bearer Token"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OIMate Bearer Token"
+          }
+        }
+      }
+    },
+    "OIMate 需要确认操作" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OIMate Needs Approval"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OIMate 需要确认操作"
+          }
+        }
+      }
+    },
+    "上下文压缩失败，原有历史未受影响。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context compaction failed; history is unchanged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文压缩失败，原有历史未受影响。"
+          }
+        }
+      }
+    },
+    "上下文压缩失败：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context compaction failed: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文压缩失败：%@"
           }
         }
       }
@@ -221,6 +477,102 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "中断并关闭"
+          }
+        }
+      }
+    },
+    "中断本轮" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel turn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中断本轮"
+          }
+        }
+      }
+    },
+    "云端会话不存在或已被清理" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud session no longer exists."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端会话不存在或已被清理"
+          }
+        }
+      }
+    },
+    "云端会话不存在或已被清理，请按 ⌘N 开启新对话。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud session no longer exists. Press ⌘N to start a new conversation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端会话不存在或已被清理，请按 ⌘N 开启新对话。"
+          }
+        }
+      }
+    },
+    "云端会话数据已损坏，请开启新对话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cloud session data is corrupted. Please start a new conversation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端会话数据已损坏，请开启新对话"
+          }
+        }
+      }
+    },
+    "云端历史会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud Sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端历史会话"
+          }
+        }
+      }
+    },
+    "云端历史会话与操作" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud Session History & Actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "云端历史会话与操作"
           }
         }
       }
@@ -321,6 +673,22 @@
         }
       }
     },
+    "允许" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许"
+          }
+        }
+      }
+    },
     "全局呼出启动器面板的快捷键，需包含 ⌘、⌥ 或 ⌃ 修饰键；只用 ⌘ 时仅限 Space 与 F 键，以免覆盖各应用的同名快捷键。点按录制后按 Esc 取消。" : {
       "localizations" : {
         "en" : {
@@ -369,6 +737,22 @@
         }
       }
     },
+    "关闭（⌘W）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close (⌘W)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭（⌘W）"
+          }
+        }
+      }
+    },
     "关闭系统查询的用力点按" : {
       "localizations" : {
         "en" : {
@@ -385,18 +769,18 @@
         }
       }
     },
-    "关闭（⌘W）" : {
+    "切换 Chat / Agent 模式（⇧Tab）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Close (⌘W)"
+            "value" : "Switch Chat / Agent Mode (⇧Tab)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭（⌘W）"
+            "value" : "切换 Chat / Agent 模式（⇧Tab）"
           }
         }
       }
@@ -433,6 +817,22 @@
         }
       }
     },
+    "刷新会话列表" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh Sessions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新会话列表"
+          }
+        }
+      }
+    },
     "前往下载" : {
       "localizations" : {
         "en" : {
@@ -461,6 +861,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剪贴板"
+          }
+        }
+      }
+    },
+    "剩余 %llds" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%llds left"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩余 %llds"
+          }
+        }
+      }
+    },
+    "即将超时" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expiring"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即将超时"
+          }
+        }
+      }
+    },
+    "历史较短，无需压缩上下文。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversation is short; no compaction needed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "历史较短，无需压缩上下文。"
+          }
+        }
+      }
+    },
+    "压缩当前会话上下文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compact Current Session"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩当前会话上下文"
+          }
+        }
+      }
+    },
+    "原云端会话不存在，已自动开启新会话。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The previous cloud session was not found. Started a new session automatically."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原云端会话不存在，已自动开启新会话。"
           }
         }
       }
@@ -625,6 +1105,22 @@
         }
       }
     },
+    "向 OIMate 提问，按回车发送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask OIMate, press Return to send"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向 OIMate 提问，按回车发送"
+          }
+        }
+      }
+    },
     "启动历史排序" : {
       "localizations" : {
         "en" : {
@@ -769,7 +1265,24 @@
         }
       }
     },
+    "在启动器中按 Tab 依次在搜索、Chat 与 Agent 之间循环切换（Quick AI 内部也可用 ⇧Tab 直切 Chat / Agent）。Chat 模式直连 OpenAI Chat Completions 兼容接口或 Ollama 等本地服务，适合极速问答；API Key 保存在钥匙串中。思考强度对应接口的 reasoning_effort 参数，留空则不发送。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Tab in the launcher to cycle through Search, Chat, and Agent (or press ⇧Tab inside Quick AI to switch between Chat and Agent). Chat mode connects directly to an OpenAI Chat Completions compatible endpoint or local Ollama server for fast Q&A. Your API key is stored in Keychain. Reasoning effort maps to the reasoning_effort parameter and is omitted when empty."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在启动器中按 Tab 依次在搜索、Chat 与 Agent 之间循环切换（Quick AI 内部也可用 ⇧Tab 直切 Chat / Agent）。Chat 模式直连 OpenAI Chat Completions 兼容接口或 Ollama 等本地服务，适合极速问答；API Key 保存在钥匙串中。思考强度对应接口的 reasoning_effort 参数，留空则不发送。"
+          }
+        }
+      }
+    },
     "在启动器中按 Tab 进入 Quick AI，输入问题后按回车提问。兼容 OpenAI Chat Completions 接口，也可填写 Ollama 等本地服务（如 http://localhost:11434/v1）。提问内容会发送到所填地址，API Key 保存在钥匙串中。思考强度对应接口的 reasoning_effort 参数，常见取值为 low、medium、high，各服务支持的取值不同；留空则不发送，不支持该参数的服务可能报错。「获取模型」与「测试连接」用当前填写的地址与 API Key 读取服务的模型列表，不发送提问。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -881,6 +1394,22 @@
         }
       }
     },
+    "审批模式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval Mode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "审批模式"
+          }
+        }
+      }
+    },
     "屏幕录制权限" : {
       "localizations" : {
         "en" : {
@@ -893,6 +1422,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "屏幕录制权限"
+          }
+        }
+      }
+    },
+    "工具「%@」等待人工确认，请呼出 OI 处理。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool “%@” is waiting for your approval. Open OI to respond."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具「%@」等待人工确认，请呼出 OI 处理。"
+          }
+        }
+      }
+    },
+    "工具「%@」等待确认：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool “%@” needs approval: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具「%@」等待确认：%@"
+          }
+        }
+      }
+    },
+    "已中断本轮执行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn cancelled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已中断本轮执行"
+          }
+        }
+      }
+    },
+    "已压缩上下文：%@ → %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context compacted: %@ → %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已压缩上下文：%@ → %@"
           }
         }
       }
@@ -973,6 +1566,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已提交开机自启动请求，请在 系统设置 → 通用 → 登录项与扩展 中批准。"
+          }
+        }
+      }
+    },
+    "已自动压缩上下文：%@ → %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context auto-compacted: %@ → %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已自动压缩上下文：%@ → %@"
+          }
+        }
+      }
+    },
+    "已调用 %lld 个工具" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used %lld tools"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已调用 %lld 个工具"
           }
         }
       }
@@ -1089,6 +1714,38 @@
         }
       }
     },
+    "当前云端会话正在执行中，请稍后再试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This cloud session is currently busy. Please try again later."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前云端会话正在执行中，请稍后再试"
+          }
+        }
+      }
+    },
+    "当前云端会话正被其他终端占用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This cloud session is locked by another client."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前云端会话正被其他终端占用"
+          }
+        }
+      }
+    },
     "当前版本 %@ 是最新版本。" : {
       "localizations" : {
         "en" : {
@@ -1117,6 +1774,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前版本为 %@。下载 dmg 后打开，把 OI 拖到「应用程序」文件夹替换旧版本。"
+          }
+        }
+      }
+    },
+    "当前还没有可压缩的云端会话。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no active cloud session to compact yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前还没有可压缩的云端会话。"
+          }
+        }
+      }
+    },
+    "待确认" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval needed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待确认"
           }
         }
       }
@@ -1213,6 +1902,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "思考强度"
+          }
+        }
+      }
+    },
+    "思考过程" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reasoning"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考过程"
           }
         }
       }
@@ -1329,6 +2034,22 @@
         }
       }
     },
+    "手动确认" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual Approval"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动确认"
+          }
+        }
+      }
+    },
     "打开" : {
       "localizations" : {
         "en" : {
@@ -1373,6 +2094,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到选区所在的屏幕"
+          }
+        }
+      }
+    },
+    "拒绝" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deny"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝"
           }
         }
       }
@@ -1533,6 +2270,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "操作未能完成，请重试。"
+          }
+        }
+      }
+    },
+    "收起参数" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Arguments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起参数"
           }
         }
       }
@@ -1793,18 +2546,18 @@
         }
       }
     },
-    "无法识别当前版本号「%@」。" : {
+    "无法识别 OIMate 返回的数据" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unrecognized current version number “%@”."
+            "value" : "Couldn’t understand the response from OIMate."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法识别当前版本号「%@」。"
+            "value" : "无法识别 OIMate 返回的数据"
           }
         }
       }
@@ -1821,6 +2574,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法识别最新版本的版本号「%@」。"
+          }
+        }
+      }
+    },
+    "无法识别当前版本号「%@」。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unrecognized current version number “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法识别当前版本号「%@」。"
           }
         }
       }
@@ -1853,6 +2622,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法连接到 GitHub，请检查网络后重试。"
+          }
+        }
+      }
+    },
+    "无法连接到 OIMate 服务：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t connect to OIMate: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到 OIMate 服务：%@"
           }
         }
       }
@@ -1905,6 +2690,38 @@
         }
       }
     },
+    "暂无云端历史会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No cloud sessions yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无云端历史会话"
+          }
+        }
+      }
+    },
+    "服务地址" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务地址"
+          }
+        }
+      }
+    },
     "服务返回 %lld" : {
       "localizations" : {
         "en" : {
@@ -1953,22 +2770,6 @@
         }
       }
     },
-    "未开启辅助功能权限时，翻译快捷键只能翻译剪贴板内容，用力点按无法取词；未开启屏幕录制权限时无法截图翻译。重新编译或更新 OI 后若取词或截图翻译失效，请在对应的权限列表中移除 OI 后重新添加。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Without Accessibility permission, the Translate shortcut can only translate the clipboard and force click can’t look up words; without Screen Recording permission, Screen Translation is unavailable. If word lookup or Screen Translation stops working after rebuilding or updating OI, remove OI from the permission list and add it again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未开启辅助功能权限时，翻译快捷键只能翻译剪贴板内容，用力点按无法取词；未开启屏幕录制权限时无法截图翻译。重新编译或更新 OI 后若取词或截图翻译失效，请在对应的权限列表中移除 OI 后重新添加。"
-          }
-        }
-      }
-    },
     "未开启辅助功能权限，读不到选中的文字，已翻译剪贴板内容。" : {
       "localizations" : {
         "en" : {
@@ -1981,6 +2782,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未开启辅助功能权限，读不到选中的文字，已翻译剪贴板内容。"
+          }
+        }
+      }
+    },
+    "未开启辅助功能权限时，翻译快捷键只能翻译剪贴板内容，用力点按无法取词；未开启屏幕录制权限时无法截图翻译。重新编译或更新 OI 后若取词或截图翻译失效，请在对应的权限列表中移除 OI 后重新添加。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without Accessibility permission, the Translate shortcut can only translate the clipboard and force click can’t look up words; without Screen Recording permission, Screen Translation is unavailable. If word lookup or Screen Translation stops working after rebuilding or updating OI, remove OI from the permission list and add it again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开启辅助功能权限时，翻译快捷键只能翻译剪贴板内容，用力点按无法取词；未开启屏幕录制权限时无法截图翻译。重新编译或更新 OI 后若取词或截图翻译失效，请在对应的权限列表中移除 OI 后重新添加。"
           }
         }
       }
@@ -2045,6 +2862,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本机 IP · 按回车复制"
+          }
+        }
+      }
+    },
+    "查看参数" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Arguments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看参数"
           }
         }
       }
@@ -2129,6 +2962,22 @@
         }
       }
     },
+    "正在加载会话…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading sessions…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载会话…"
+          }
+        }
+      }
+    },
     "正在加载应用…" : {
       "localizations" : {
         "en" : {
@@ -2141,6 +2990,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在加载应用…"
+          }
+        }
+      }
+    },
+    "正在压缩…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compacting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在压缩…"
+          }
+        }
+      }
+    },
+    "正在压缩上下文…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compacting context…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在压缩上下文…"
           }
         }
       }
@@ -2577,18 +3458,18 @@
         }
       }
     },
-    "繁体中文" : {
+    "继续上次会话，按回车发送（⌘N 新对话）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traditional Chinese"
+            "value" : "Continue last session, press Return to send (⌘N New)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "繁体中文"
+            "value" : "继续上次会话，按回车发送（⌘N 新对话）"
           }
         }
       }
@@ -2605,6 +3486,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "继续追问"
+          }
+        }
+      }
+    },
+    "繁体中文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traditional Chinese"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繁体中文"
           }
         }
       }
@@ -2753,6 +3650,22 @@
         }
       }
     },
+    "自动审批" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto Approve"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动审批"
+          }
+        }
+      }
+    },
     "自动识别" : {
       "localizations" : {
         "en" : {
@@ -2897,6 +3810,38 @@
         }
       }
     },
+    "该审批请求已被处理" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This approval request has already been resolved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该审批请求已被处理"
+          }
+        }
+      }
+    },
+    "该审批请求已超时或不存在" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This approval request has expired or no longer exists."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该审批请求已超时或不存在"
+          }
+        }
+      }
+    },
     "该快捷键已被其他应用占用，请换一个组合" : {
       "localizations" : {
         "en" : {
@@ -2909,6 +3854,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "该快捷键已被其他应用占用，请换一个组合"
+          }
+        }
+      }
+    },
+    "请先在「设置… → Quick AI」中填写 OIMate 服务地址与 API Token。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the OIMate server URL and API token in Settings… → Quick AI first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在「设置… → Quick AI」中填写 OIMate 服务地址与 API Token。"
           }
         }
       }
@@ -2961,6 +3922,38 @@
         }
       }
     },
+    "请先填写有效的服务地址与 API Token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a valid server URL and API token first"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先填写有效的服务地址与 API Token"
+          }
+        }
+      }
+    },
+    "请求参数无效" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid request parameters."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求参数无效"
+          }
+        }
+      }
+    },
     "请重试。" : {
       "localizations" : {
         "en" : {
@@ -2989,6 +3982,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "越南语"
+          }
+        }
+      }
+    },
+    "跟随服务端" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随服务端"
           }
         }
       }
@@ -3057,6 +4066,22 @@
         }
       }
     },
+    "输出文件：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifact: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出文件：%@"
+          }
+        }
+      }
+    },
     "返回搜索" : {
       "localizations" : {
         "en" : {
@@ -3069,6 +4094,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "返回搜索"
+          }
+        }
+      }
+    },
+    "连接云端 OIMate 服务，支持工具调用、云端会话持久化与人工审批。模型与工具由服务端配置，API Token 独立保存在钥匙串中。「测试连接」会调用 /v1/health 校验地址、鉴权并读取云端运行概览。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to your cloud OIMate agent with tool execution, persistent cloud sessions, and manual approvals. Models and tools are configured on the server; your API token is stored separately in Keychain. Test Connection calls /v1/health to verify the URL, authentication, and server overview."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接云端 OIMate 服务，支持工具调用、云端会话持久化与人工审批。模型与工具由服务端配置，API Token 独立保存在钥匙串中。「测试连接」会调用 /v1/health 校验地址、鉴权并读取云端运行概览。"
           }
         }
       }
@@ -3101,6 +4142,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接失败：%@"
+          }
+        }
+      }
+    },
+    "连接成功 · %@ · %lld 个工具 · 默认%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected · %@ · %lld tools · Default: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接成功 · %@ · %lld 个工具 · 默认%@"
           }
         }
       }
@@ -3289,6 +4346,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "阿拉伯语"
+          }
+        }
+      }
+    },
+    "需要确认：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要确认：%@"
           }
         }
       }
