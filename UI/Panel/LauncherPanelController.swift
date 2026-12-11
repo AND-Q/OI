@@ -66,10 +66,14 @@ final class LauncherPanelController {
         // 回答在后台继续输出。把对话中的面板拖到旁边对照屏幕内容时例外，留在原处（见 `keepsConversationOnScreen`）。
         panel.onResignKey = { [weak self] in
             guard let self, !self.keepsConversationOnScreen else { return }
-            if self.quickLook.isActive,
-               let keyWindow = NSApp.keyWindow,
-               keyWindow === QLPreviewPanel.shared() {
-                return
+            if let keyWindow = NSApp.keyWindow {
+                if self.quickLook.isActive, keyWindow === QLPreviewPanel.shared() {
+                    return
+                }
+                // 面板内弹出的 Popover（如云端历史会话选择器）作为子窗口获得焦点时，不收起面板。
+                if keyWindow.parent === self.panel || self.panel.childWindows?.contains(keyWindow) == true {
+                    return
+                }
             }
             self.hide()
         }
@@ -267,13 +271,25 @@ final class LauncherPanelController {
             handleEscapeKey()
             return markHandled(event)
         case UInt16(kVK_Tab):
-            // Tab 在检索与 Quick AI 模式间切换，已输入的文字保留；带修饰键时保持系统默认行为。
-            guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else {
-                return event
+            // 单独 Tab 按固定三态循环（搜索 → Chat → Agent → 搜索）；
+            // ⇧Tab 在 Quick AI 内部直切 Chat ↔ Agent；其他修饰键组合保持系统默认行为。
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if modifiers.isEmpty {
+                viewModel.cycleModeWithTab()
+                quickLook.close()
+                return markHandled(event)
             }
-            viewModel.toggleQuickAIMode()
-            // 预览与回答区互斥：进入 Quick AI 前收起 Quick Look 预览。
-            quickLook.close()
+            if modifiers == .shift, viewModel.isQuickAIModeActive, viewModel.isAgentModeSupported {
+                viewModel.toggleChatAndAgentMode()
+                quickLook.close()
+                return markHandled(event)
+            }
+            return event
+        case UInt16(kVK_Delete):
+            // Agent 等待人工审批时支持 ⌘⌫ 拒绝。
+            guard event.modifierFlags.contains(.command),
+                  viewModel.quickAISession?.pendingApproval != nil else { return event }
+            viewModel.submitPendingAgentApproval(approved: false)
             return markHandled(event)
         case UInt16(kVK_Return), UInt16(kVK_ANSI_KeypadEnter):
             handleReturnKey(isCommandPressed: event.modifierFlags.contains(.command))
@@ -303,8 +319,9 @@ final class LauncherPanelController {
             }
             return event
         case UInt16(kVK_ANSI_N):
-            // Cmd+N 在 Quick AI 对话中开始新对话；其他时候保持系统默认行为。
-            guard event.modifierFlags.contains(.command), viewModel.quickAISession != nil else { return event }
+            // Cmd+N 在 Quick AI 对话中或可续聊的 Agent 胶囊态开始新对话；其他时候保持系统默认行为。
+            guard event.modifierFlags.contains(.command),
+                  viewModel.quickAISession != nil || viewModel.hasResumableAgentSession else { return event }
             viewModel.startNewQuickAIConversation()
             return markHandled(event)
         case UInt16(kVK_ANSI_B):
@@ -342,18 +359,32 @@ final class LauncherPanelController {
         } else if viewModel.isActionSheetVisible {
             viewModel.dismissActionSheet()
         } else if viewModel.quickAISession != nil {
-            // 已提问：Esc 一次即中断回答、关闭面板并结束这段对话；想待会儿回来时按呼出快捷键收起或点到别处。
-            hideEndingConversation()
+            // Agent 运行或等待审批时两段式 Esc：首次仅取消本轮并留在面板，空闲时再按 Esc 收起面板（保留云端会话）；
+            // Chat 模式维持原有的一键中断、关闭并结束对话。
+            if viewModel.cancelActiveAgentTurnIfRunning() {
+                return
+            }
+            if viewModel.quickAIMode == .agent {
+                hide()
+            } else {
+                hideEndingConversation()
+            }
         } else if viewModel.isQuickAIModeActive {
             // 尚未提问：Esc 返回检索，已输入的文字保留。
-            viewModel.toggleQuickAIMode()
+            viewModel.returnToSearch()
         } else {
             handleEscape()
         }
     }
 
-    /// Cmd+Return 在默认浏览器中网页搜索；单独的 Return 打开选中项。
+    /// Cmd+Return 在存在挂起审批时批准工具，否则在默认浏览器中网页搜索；单独的 Return 打开选中项或驱动 Quick AI。
     private func handleReturnKey(isCommandPressed: Bool) {
+        if viewModel.quickAISession?.pendingApproval != nil {
+            if isCommandPressed {
+                viewModel.submitPendingAgentApproval(approved: true)
+            }
+            return
+        }
         if isCommandPressed {
             searchWebAndDismiss()
         } else if viewModel.isQuickAIModeActive {
@@ -366,7 +397,11 @@ final class LauncherPanelController {
                 case .copyAndClose:
                     if let answer = viewModel.quickAIAnswerToCopy {
                         writeToPasteboard(answer)
-                        hideEndingConversation()
+                        if viewModel.quickAIMode == .agent {
+                            hide()
+                        } else {
+                            hideEndingConversation()
+                        }
                     }
                 case .retry:
                     viewModel.retryQuickAI()

@@ -11,12 +11,14 @@ struct LauncherView: View {
     /// 复制 Quick AI 回答中的代码块。
     let onCopy: (String) -> Void
 
+    @State private var isAgentHistoryPresented = false
+
     var body: some View {
         VStack(spacing: 0) {
             Group {
                 // 提问之后输入框移到对话下方，顶部的输入行变为标题栏。
                 if let session = viewModel.quickAISession {
-                    quickAIHeader(modelName: session.modelName)
+                    quickAIHeader(session: session)
                 } else {
                     searchBar
                 }
@@ -26,9 +28,6 @@ struct LauncherView: View {
             .contentShape(Rectangle())
             .gesture(WindowDragGesture(), including: viewModel.isQuickAIModeActive ? .all : .subviews)
 
-            // 窗口高度由动画协调器逐帧设置，内容只是填满每帧发布的空间，因此不会与窗口边缘错位。
-            // 是否挂载只跟随输入是否展开：列表在第一帧几何更新之前就已创建，而不是在动画中途创建
-            // （窗口长高之前它的高度被限制为 0）。清空输入时仍立即卸载，与原生聚焦搜索收回胶囊的表现一致。
             if viewModel.isExpanded {
                 divider
                 Group {
@@ -38,13 +37,17 @@ struct LauncherView: View {
                             returnAction: viewModel.quickAIReturnAction ?? QuickAISession.ReturnAction.none,
                             scrollRequest: viewModel.quickAIScrollRequest,
                             restoreRequest: viewModel.quickAIRestoreRequest,
-                            onCopyCode: onCopy
+                            onCopyCode: onCopy,
+                            onApprove: { viewModel.submitPendingAgentApproval(approved: true) },
+                            onDeny: { viewModel.submitPendingAgentApproval(approved: false) }
                         ) {
                             // 与顶部的输入框共用问题草稿；回车等按键同样由面板统一处理。
                             LauncherSearchInput(
                                 query: $viewModel.query,
                                 style: .followUp,
                                 isQuickAIMode: true,
+                                quickAIMode: viewModel.quickAIMode,
+                                hasResumableAgentSession: false,
                                 focusRequest: viewModel.focusRequest,
                                 onSubmit: {}
                             )
@@ -53,8 +56,6 @@ struct LauncherView: View {
                         results
                     }
                 }
-                // 展开动画开头的高度还容不下 Quick AI 的追问框时，内容贴顶排列、超出部分由面板裁掉，
-                // 不会向上盖住顶部一行。
                 .frame(height: max(0, animation.currentHeight - topRowHeight - 1), alignment: .top)
             }
         }
@@ -62,7 +63,6 @@ struct LauncherView: View {
         .overlay(alignment: .bottomTrailing) {
             if viewModel.isActionSheetVisible,
                let selectedResult = viewModel.selectedResult {
-                // 只取一次，空判断与卡片输入共用：该计算属性每次访问都会重建数组。
                 let actions = viewModel.currentAvailableActions
                 if !actions.isEmpty {
                     ZStack(alignment: .bottomTrailing) {
@@ -97,14 +97,21 @@ struct LauncherView: View {
             }
         }
         .animation(.spring(response: 0.22, dampingFraction: 0.82), value: viewModel.isActionSheetVisible)
+        .onChange(of: viewModel.query.isEmpty) { _, isEmpty in
+            if !isEmpty && isAgentHistoryPresented {
+                isAgentHistoryPresented = false
+            }
+        }
         .onAppear { viewModel.requestFocus() }
         .onExitCommand {
             if viewModel.isActionSheetVisible {
                 viewModel.dismissActionSheet()
+            } else if viewModel.cancelActiveAgentTurnIfRunning() {
+                return
             } else if viewModel.quickAISession != nil {
                 onDismiss()
             } else if viewModel.isQuickAIModeActive {
-                viewModel.toggleQuickAIMode()
+                viewModel.returnToSearch()
             } else if !viewModel.query.isEmpty {
                 viewModel.query = ""
             } else {
@@ -129,10 +136,12 @@ struct LauncherView: View {
     }
 
     private var searchBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             LauncherSearchInput(
                 query: $viewModel.query,
                 isQuickAIMode: viewModel.isQuickAIModeActive,
+                quickAIMode: viewModel.quickAIMode,
+                hasResumableAgentSession: viewModel.hasResumableAgentSession,
                 focusRequest: viewModel.focusRequest,
                 onSubmit: {
                     guard let result = viewModel.selectedResult else { return }
@@ -143,8 +152,19 @@ struct LauncherView: View {
             .frame(height: 36)
 
             if viewModel.isQuickAIModeActive {
-                // Quick AI 模式由输入框左侧的 ✨ 表明，右侧不再重复。
-                EmptyView()
+                if viewModel.isAgentModeSupported, viewModel.query.isEmpty {
+                    HStack(spacing: 6) {
+                        if viewModel.quickAIMode == .agent {
+                            agentHistoryButton
+                        }
+                        QuickAIModeSwitch(
+                            selection: viewModel.quickAIMode,
+                            isOtherModeActive: viewModel.isOtherModeStreaming
+                        ) { mode in
+                            viewModel.switchQuickAIMode(to: mode)
+                        }
+                    }
+                }
             } else if viewModel.isLoading {
                 ProgressView()
                     .controlSize(.small)
@@ -170,37 +190,87 @@ struct LauncherView: View {
         viewModel.quickAISession == nil ? LauncherLayout.searchHeight : LauncherLayout.quickAIHeaderHeight
     }
 
-    /// Quick AI 提问之后的标题栏：左边的 `‹` 与 `Tab` 相同，返回检索并结束这段对话；中间是「Quick AI · 模型名」；
-    /// 右边的「新对话」与 `⌘N` 相同。
-    private func quickAIHeader(modelName: String) -> some View {
+    /// Quick AI 提问之后的标题栏：
+    /// 左边 `‹` 返回搜索；中间为模式切换（Chat / Agent）与模型名；右边为 Agent 历史会话菜单（Agent 模式）与「新对话（⌘N）」。
+    private func quickAIHeader(session: QuickAISession) -> some View {
         ZStack {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(Color.accentColor)
-                Text(verbatim: "Quick AI")
-                    .fontWeight(.semibold)
-                    .layoutPriority(1)
-                if !modelName.isEmpty {
-                    Text(verbatim: "· \(modelName)")
-                        .foregroundStyle(.secondary)
-                        .truncationMode(.middle)
+            HStack(spacing: 8) {
+                if viewModel.isAgentModeSupported {
+                    QuickAIModeSwitch(
+                        selection: viewModel.quickAIMode,
+                        isOtherModeActive: viewModel.isOtherModeStreaming
+                    ) { mode in
+                        viewModel.switchQuickAIMode(to: mode)
+                    }
+                    if !session.modelName.isEmpty {
+                        Text(verbatim: "· \(session.modelName)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(Color.accentColor)
+                        Text(verbatim: "Quick AI")
+                            .fontWeight(.semibold)
+                            .layoutPriority(1)
+                        if !session.modelName.isEmpty {
+                            Text(verbatim: "· \(session.modelName)")
+                                .foregroundStyle(.secondary)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .font(.system(size: 15))
+                    .lineLimit(1)
                 }
             }
-            .font(.system(size: 15))
-            .lineLimit(1)
-            .padding(.horizontal, 64)
+            .padding(.horizontal, 82)
 
-            HStack {
+            HStack(spacing: 4) {
                 QuickAIHeaderButton(systemImage: "chevron.left", help: "返回搜索") {
-                    viewModel.toggleQuickAIMode()
+                    viewModel.returnToSearch()
                 }
                 Spacer()
+                if viewModel.isAgentModeSupported, viewModel.quickAIMode == .agent {
+                    agentHistoryButton
+                }
                 QuickAIHeaderButton(systemImage: "square.and.pencil", help: "新对话（⌘N）") {
                     viewModel.startNewQuickAIConversation()
                 }
             }
         }
         .padding(.horizontal, 14)
+    }
+
+    private var agentHistoryButton: some View {
+        QuickAIHeaderButton(systemImage: "clock.arrow.circlepath", help: "云端历史会话与操作") {
+            isAgentHistoryPresented.toggle()
+            if isAgentHistoryPresented {
+                viewModel.loadAgentHistorySessions()
+            }
+        }
+        .popover(isPresented: $isAgentHistoryPresented, arrowEdge: .bottom) {
+            AgentHistoryPopover(
+                sessions: viewModel.agentHistorySessions,
+                currentSessionID: viewModel.quickAISession?.remoteSessionID ?? viewModel.resumableAgentSessionID,
+                isLoading: viewModel.isLoadingAgentHistory,
+                errorMessage: viewModel.agentHistoryError,
+                canCompact: viewModel.canCompactAgentSession,
+                onSelect: { summary in
+                    isAgentHistoryPresented = false
+                    viewModel.selectAgentHistorySession(summary)
+                },
+                onCompact: {
+                    isAgentHistoryPresented = false
+                    viewModel.compactCurrentAgentSession()
+                },
+                onRefresh: {
+                    viewModel.loadAgentHistorySessions()
+                }
+            )
+        }
     }
 
     private var divider: some View {
@@ -247,7 +317,6 @@ struct LauncherView: View {
                     }
 
                     VStack(spacing: 8) {
-                        // 应用无匹配但文件查询仍在进行时，先不判定"无结果"。
                         if viewModel.isSearchingFiles {
                             ProgressView()
                         } else {
@@ -300,7 +369,207 @@ struct LauncherView: View {
     }
 }
 
-/// 标题栏两侧的图标按钮（返回搜索、新对话）：悬停时显示圆形淡底。
+/// 胶囊与标题栏共用的紧凑模式切换胶囊（`Chat | Agent`）；若另一模式仍在后台流式运行，在其标签旁点亮小圆点提示。
+private struct QuickAIModeSwitch: View {
+    let selection: QuickAIMode
+    let isOtherModeActive: Bool
+    let onSelect: (QuickAIMode) -> Void
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(QuickAIMode.allCases) { mode in
+                let isSelected = selection == mode
+                Button {
+                    onSelect(mode)
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(mode.displayName)
+                            .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                        if !isSelected && isOtherModeActive {
+                            Circle()
+                                .fill(Color.accentColor)
+                                .frame(width: 4, height: 4)
+                        }
+                    }
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        isSelected ? Color.primary.opacity(0.11) : Color.clear,
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Color.primary.opacity(0.055), in: Capsule())
+        .help("切换 Chat / Agent 模式（⇧Tab）")
+    }
+}
+
+/// 云端 `oi` 渠道历史会话弹出列表，并附带「压缩当前上下文」操作入口。
+private struct AgentHistoryPopover: View {
+    let sessions: [AgentSessionSummary]
+    let currentSessionID: String?
+    let isLoading: Bool
+    let errorMessage: String?
+    let canCompact: Bool
+    let onSelect: (AgentSessionSummary) -> Void
+    let onCompact: () -> Void
+    let onRefresh: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("云端历史会话")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    onRefresh()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("刷新会话列表")
+                .disabled(isLoading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+
+            Divider()
+
+            Group {
+                if isLoading && sessions.isEmpty {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("正在加载会话…")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 96)
+                } else if let errorMessage, sessions.isEmpty {
+                    VStack(spacing: 8) {
+                        Text(errorMessage)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("重试") {
+                            onRefresh()
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, minHeight: 96)
+                } else if sessions.isEmpty {
+                    Text("暂无云端历史会话")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 88)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 2) {
+                            ForEach(sessions) { item in
+                                let isCurrent = item.sessionID == currentSessionID
+                                Button {
+                                    onSelect(item)
+                                } label: {
+                                    HStack(alignment: .top, spacing: 8) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(item.preview.isEmpty ? item.sessionID : item.preview)
+                                                .font(.system(size: 12, weight: isCurrent ? .semibold : .regular))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
+                                            Text(Self.subtitle(for: item))
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength: 4)
+                                        if isCurrent {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundStyle(Color.accentColor)
+                                                .padding(.top, 2)
+                                        }
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        isCurrent ? Color.accentColor.opacity(0.1) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(6)
+                    }
+                    .frame(maxHeight: 240)
+                }
+            }
+
+            if canCompact {
+                Divider()
+                Button {
+                    onCompact()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.system(size: 11))
+                        Text("压缩当前会话上下文")
+                            .font(.system(size: 12))
+                        Spacer()
+                        Text(verbatim: "/compact")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(width: 310)
+    }
+
+    private static func subtitle(for item: AgentSessionSummary) -> String {
+        let shortTime = Self.formatTimestamp(item.updatedAt)
+        return "\(shortTime) · \(item.model)"
+    }
+
+    private static let isoFractionalFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static let isoFormatter = ISO8601DateFormatter()
+
+    private static let shortDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm"
+        return formatter
+    }()
+
+    private static func formatTimestamp(_ isoString: String) -> String {
+        let date = isoFractionalFormatter.date(from: isoString) ?? isoFormatter.date(from: isoString)
+        guard let date else { return String(isoString.prefix(16)) }
+        return shortDateFormatter.string(from: date)
+    }
+}
+
+/// 标题栏两侧的图标按钮（返回搜索、历史会话、新对话）：悬停时显示圆形淡底。
 private struct QuickAIHeaderButton: View {
     let systemImage: String
     let help: LocalizedStringKey

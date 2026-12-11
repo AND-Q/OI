@@ -48,12 +48,19 @@ final class LauncherViewModel: ObservableObject {
     }
     @Published private(set) var fileSearchState: LauncherFileSearchState = .idle
     @Published private(set) var panelHeight = LauncherLayout.searchHeight
-    /// Tab 切入的 Quick AI 模式：输入框改为提问，`quickAISession` 只在该模式下存在。
+    /// Quick AI 模式是否激活（包含 Chat 与 Agent 两种子模式）。
     @Published private(set) var isQuickAIModeActive = false
+    /// Quick AI 当前选中的子模式（Chat 直连大模型 / Agent 云端 OIMate）。
+    @Published private(set) var quickAIMode: QuickAIMode = .chat
+    /// 当前活跃模式正在展示的对话（Chat 与 Agent 各自独立保存，切换模式时同步到此处）。
     @Published private(set) var quickAISession: QuickAISession?
     @Published private(set) var quickAIScrollRequest = QuickAIScrollRequest()
-    /// 再次呼出回到上一段对话时递增，回答区据此滚到最后一轮的顶部。
+    /// 再次呼出回到上一段对话或切换模式/历史会话时递增，回答区据此滚到最后一轮的顶部。
     @Published private(set) var quickAIRestoreRequest = 0
+    /// 云端 Agent 历史会话列表（`oi` 渠道），供标题栏/胶囊弹出切换。
+    @Published private(set) var agentHistorySessions: [AgentSessionSummary] = []
+    @Published private(set) var isLoadingAgentHistory = false
+    @Published private(set) var agentHistoryError: String?
 
     private let discoverApplications: DiscoverApplications
     private let launchApplication: LaunchApplication
@@ -61,6 +68,7 @@ final class LauncherViewModel: ObservableObject {
     private let openFile: OpenFile?
     private let openURL: OpenURL?
     private let askQuickAI: AskQuickAI?
+    private let manageAgentSession: ManageAgentSession?
     private let usageStore: any AppUsageStoring
     private let settingsStore: any AppSettingsStoring
     private let notifier: any UserNotifying
@@ -74,15 +82,38 @@ final class LauncherViewModel: ObservableObject {
     private var fileSearchTask: Task<Void, Never>?
     private var pathLookupTask: Task<Void, Never>?
     private var quickAICopiedHintTask: Task<Void, Never>?
+    private var agentHistoryTask: Task<Void, Never>?
+    private var agentTurnTask: Task<Void, Never>?
+    private var agentCompactTask: Task<Void, Never>?
+    /// Chat 与 Agent 各自独立保留的对话，切换模式时不丢弃另一边内容。
+    private var chatSession: QuickAISession?
+    private var agentSession: QuickAISession?
     /// 带着 Quick AI 对话收起面板的时间；对话结束或重新回到面板时清除。
     private var quickAIClosedAt: Date?
+    /// 面板当前是否处于可见展示状态（用于收起时收到 Agent 人工审批请求发系统通知）。
+    private var isPanelPresented = false
+
     private lazy var quickAIRequest = StreamingRequest(flushInterval: LauncherViewModel.quickAIFlushInterval) { [weak self] text in
-        self?.quickAISession?.lastTurn.answer += text
-        self?.quickAISession?.isAnswerCopied = false
+        guard let self, self.chatSession?.turns.isEmpty == false else { return }
+        self.chatSession?.lastTurn.answer += text
+        self.chatSession?.isAnswerCopied = false
+        self.syncActiveSession()
+    }
+    private lazy var agentTextBuffer = StreamingTextBuffer(interval: LauncherViewModel.quickAIFlushInterval) { [weak self] text in
+        guard let self, self.agentSession?.turns.isEmpty == false else { return }
+        self.agentSession?.lastTurn.answer += text
+        self.agentSession?.isAnswerCopied = false
+        self.syncActiveSession()
+    }
+    private lazy var agentReasoningBuffer = StreamingTextBuffer(interval: LauncherViewModel.quickAIFlushInterval) { [weak self] text in
+        guard let self, self.agentSession?.turns.isEmpty == false else { return }
+        self.agentSession?.lastTurn.reasoning += text
+        self.syncActiveSession()
     }
     private var refreshGeneration = 0
     private var fileSearchGeneration = 0
     private var pathLookupGeneration = 0
+    private var agentTurnGeneration = 0
     private var searchIndex = ApplicationSearchIndex()
     private var usageRecords: [String: AppUsageRecord] = [:]
     private var lastRefreshedAt: Date?
@@ -95,6 +126,7 @@ final class LauncherViewModel: ObservableObject {
         openFile: OpenFile? = nil,
         openURL: OpenURL? = nil,
         askQuickAI: AskQuickAI? = nil,
+        manageAgentSession: ManageAgentSession? = nil,
         usageStore: any AppUsageStoring = MemoryAppUsageStore(),
         settingsStore: any AppSettingsStoring = MemoryAppSettingsStore(),
         notifier: any UserNotifying = MemoryUserNotifier(),
@@ -110,6 +142,7 @@ final class LauncherViewModel: ObservableObject {
         self.openFile = openFile
         self.openURL = openURL
         self.askQuickAI = askQuickAI
+        self.manageAgentSession = manageAgentSession
         self.usageStore = usageStore
         self.settingsStore = settingsStore
         self.notifier = notifier
@@ -118,12 +151,54 @@ final class LauncherViewModel: ObservableObject {
         self.fileSearchMinimumQueryLength = fileSearchMinimumQueryLength
         self.fileSearchDebounce = fileSearchDebounce
         self.now = now
+        self.quickAIMode = manageAgentSession != nil ? settingsStore.load().quickAIMode : .chat
     }
 
     deinit {
         loadTask?.cancel()
         fileSearchTask?.cancel()
         pathLookupTask?.cancel()
+        agentHistoryTask?.cancel()
+        agentTurnTask?.cancel()
+        agentCompactTask?.cancel()
+    }
+
+    /// 是否支持 Agent 模式（依赖图注入了 `ManageAgentSession` 时为 true）。
+    var isAgentModeSupported: Bool {
+        manageAgentSession != nil
+    }
+
+    /// 当前持久化且与当前服务地址匹配的云端 Agent `session_id`；服务地址变化或未创建时为 nil。
+    var resumableAgentSessionID: String? {
+        guard let manageAgentSession,
+              let currentBaseURLKey = manageAgentSession.currentBaseURLKey() else { return nil }
+        let settings = settingsStore.load()
+        let savedID = settings.agentLastSessionID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !savedID.isEmpty, settings.agentLastSessionBaseURL == currentBaseURLKey else { return nil }
+        return savedID
+    }
+
+    /// 是否处于 Agent 胶囊态且存在可续接的云端会话（用于占位提示「继续上次会话」）。
+    var hasResumableAgentSession: Bool {
+        quickAIMode == .agent && agentSession == nil && resumableAgentSessionID != nil
+    }
+
+    /// 另一模式是否仍在后台流式输出（可在切换按钮上给轻提示）。
+    var isOtherModeStreaming: Bool {
+        switch quickAIMode {
+        case .chat: agentSession?.isStreaming == true || agentSession?.pendingApproval != nil
+        case .agent: chatSession?.isStreaming == true
+        }
+    }
+
+    /// 当前 Agent 会话是否可手动执行上下文压缩。
+    var canCompactAgentSession: Bool {
+        guard isQuickAIModeActive, quickAIMode == .agent, manageAgentSession != nil else { return false }
+        let sessionID = agentSession?.remoteSessionID ?? resumableAgentSessionID
+        guard sessionID != nil else { return false }
+        return agentSession?.isStreaming != true
+            && agentSession?.pendingApproval == nil
+            && agentSession?.isCompacting != true
     }
 
     /// 全部结果：网址与路径直达在前，其后依次是快速查询、应用与文件。
@@ -180,6 +255,7 @@ final class LauncherViewModel: ObservableObject {
     var isExpanded: Bool {
         quickAISession != nil || (!isQuickAIModeActive && !normalizedQuery.isEmpty)
     }
+
     /// 展开区域显示的内容；放在这里，视图与窗口尺寸以同一处判断为准。
     var expandedContent: LauncherLayout.ExpandedContent {
         if quickAISession != nil {
@@ -254,12 +330,9 @@ final class LauncherViewModel: ObservableObject {
                 self.lastRefreshedAt = self.now()
                 self.catalogIsDirty = false
                 self.loadState = .loaded
-                // 选中的结果仍在就保持选中，选中项已不在时才归零并滚回顶部。
                 if !self.updateFilteredApps(preservingSelection: true) {
                     self.requestListReset()
                 }
-                // 空扫描结果（如目录临时异常）不作为清理依据，防止误清全部使用历史。
-                // 不能用 guard-return：会跳过下方 loadTask 清理，阻塞后续刷新。
                 if !descriptors.isEmpty {
                     self.pruneUsageRecords(keepingKeys: descriptors.map(\.usageKey))
                 }
@@ -341,8 +414,6 @@ final class LauncherViewModel: ObservableObject {
     }
 
     /// 在后台启动应用：面板随即收起，不等应用启动完成（冷启动可能要数秒）。
-    /// 每次启动各自进行，前一次尚未完成时重新呼出面板启动其他应用不受影响；
-    /// 启动成功才记入使用历史，失败经系统通知告知。
     @discardableResult
     func launch(_ application: AppDescriptor) -> Task<Void, Never>? {
         let launchApplication = self.launchApplication
@@ -358,41 +429,67 @@ final class LauncherViewModel: ObservableObject {
 
     func cancelOperations() {
         isActionSheetVisible = false
-        stopQuickAI()
+        stopChatQuickAI()
+        cancelAgentTurn(notifyServer: true)
+        agentHistoryTask?.cancel()
+        agentHistoryTask = nil
+        agentCompactTask?.cancel()
+        agentCompactTask = nil
         loadTask?.cancel()
         fileSearchTask?.cancel()
         if isLoading { loadState = .idle }
         if isSearchingFiles { fileSearchState = .idle }
     }
 
-    /// 呼出面板前调用：收起后 5 分钟内带着对话再次呼出时回到这段对话（全部轮次与追问框中的草稿），
-    /// 否则丢弃对话（中断仍在后台进行的回答）、以空的检索打开。
+    /// 呼出面板前调用：
+    /// - 若有进行中的 Agent 任务或等待中的人工审批，始终直接回到 Agent 对话；
+    /// - 否则若在收起后 5 分钟内且存在 Quick AI 对话，恢复刚才的模式与对话；
+    /// - 否则清空内存会话（Agent 的持久化 `session_id` 保留）并以空检索打开。
     func prepareForPresentation() {
+        isPanelPresented = true
         isActionSheetVisible = false
-        if let closedAt = quickAIClosedAt, quickAISession != nil,
-           now().timeIntervalSince(closedAt) < Self.quickAIRestoreInterval {
+
+        let hasLiveAgentActivity = agentSession?.isStreaming == true || agentSession?.pendingApproval != nil
+        if hasLiveAgentActivity {
             quickAIClosedAt = nil
+            isQuickAIModeActive = true
+            quickAIMode = .agent
+            syncActiveSession()
+            quickAIRestoreRequest &+= 1
+        } else if let closedAt = quickAIClosedAt,
+                  hasAnyQuickAISession,
+                  now().timeIntervalSince(closedAt) < Self.quickAIRestoreInterval {
+            quickAIClosedAt = nil
+            syncActiveSession()
             quickAIRestoreRequest &+= 1
         } else {
-            discardQuickAISession()
+            discardChatSession()
+            discardInMemoryAgentSession()
             isQuickAIModeActive = false
+            syncActiveSession()
             query = ""
         }
         refreshApplications(force: false)
     }
 
-    /// 面板收起（呼出快捷键、点到别处）时调用：有对话时记下收起时间，供再次呼出时恢复（见 `prepareForPresentation`）；
-    /// 进行中的回答在后台继续输出，回来时看到的是完整的回答。以 `Esc` 等结束对话的方式收起时随后调用
-    /// `endQuickAIConversation`。
+    /// 面板收起（呼出快捷键、点到别处）时调用：有对话时记下收起时间，供 5 分钟内再次呼出恢复；
+    /// 进行中的 Chat 或 Agent 回答都在后台继续输出，回来时看到完整结果。
     func prepareForDismissal() {
-        quickAIClosedAt = quickAISession == nil ? nil : now()
+        isPanelPresented = false
+        quickAIClosedAt = hasAnyQuickAISession ? now() : nil
     }
 
-    /// `Esc` 与复制并关闭（`Enter`）结束这段对话：中断进行中的回答，面板照常收起，再次呼出时不再恢复；
+    /// Chat 模式的 `Esc` 与复制并关闭（`Enter`）结束这段对话：中断进行中的回答，再次呼出时不再恢复；
     /// 对话本身留到下次呼出时才丢弃，避免淡出途中面板高度收缩。
     func endQuickAIConversation() {
-        stopQuickAI()
-        quickAIClosedAt = nil
+        if quickAIMode == .chat {
+            stopChatQuickAI()
+            quickAIClosedAt = nil
+        } else {
+            // Agent 会话持久化在云端，空闲关闭时不销毁 session_id，也不重置对话；
+            // 若在收起后 5 分钟内再呼出仍可无缝恢复，超过 5 分钟再呼出回到胶囊续聊。
+            quickAIClosedAt = hasAnyQuickAISession ? now() : nil
+        }
     }
 
     /// 标记应用目录有变动，下次呼出面板时刷新（由目录监听调用）。
@@ -437,72 +534,353 @@ final class LauncherViewModel: ObservableObject {
         )
     }
 
-    /// 在检索与 Quick AI 模式之间切换（`Tab`）。已输入的文字保留，
-    /// 切换后成为问题草稿或重新作为检索词。
-    func toggleQuickAIMode() {
-        if isQuickAIModeActive {
-            discardQuickAISession()
-            isQuickAIModeActive = false
-            refreshSearchResults()
-        } else {
-            guard askQuickAI != nil else { return }
-            isActionSheetVisible = false
+    // MARK: - 模式切换（搜索 / Chat / Agent）
+
+    /// `Tab` 键三态固定循环：`搜索 → Chat → Agent → 搜索`（未注入 Agent 服务时保持 `搜索 ↔ Chat`）。
+    /// Chat 与 Agent 的会话各自独立保存，后台输出互不中断。
+    func cycleModeWithTab() {
+        guard askQuickAI != nil || manageAgentSession != nil else { return }
+        guard manageAgentSession != nil else {
+            toggleQuickAIMode()
+            return
+        }
+        isActionSheetVisible = false
+        if !isQuickAIModeActive {
             isQuickAIModeActive = true
-            updatePanelHeight()
+            setQuickAIMode(.chat)
+        } else if quickAIMode == .chat {
+            setQuickAIMode(.agent)
+        } else {
+            isQuickAIModeActive = false
+            syncActiveSession()
+            refreshSearchResults()
         }
     }
 
-    /// 新对话（`⌘N` 或标题栏的「新对话」）：丢弃当前对话，回到尚未提问的 Quick AI，追问框中的草稿留作新的问题。
-    func startNewQuickAIConversation() {
-        guard isQuickAIModeActive, quickAISession != nil else { return }
-        discardQuickAISession()
+    /// 在检索与 Quick AI 模式之间切换（兼容现有接口与标题栏左侧 `‹` 返回搜索）。
+    func toggleQuickAIMode() {
+        if isQuickAIModeActive {
+            if quickAIMode == .chat, manageAgentSession == nil {
+                discardChatSession()
+            } else if quickAIMode == .chat, chatSession?.isStreaming != true {
+                discardChatSession()
+            }
+            isQuickAIModeActive = false
+            syncActiveSession()
+            refreshSearchResults()
+        } else {
+            guard askQuickAI != nil || manageAgentSession != nil else { return }
+            isActionSheetVisible = false
+            isQuickAIModeActive = true
+            let preferredMode: QuickAIMode = manageAgentSession != nil ? settingsStore.load().quickAIMode : .chat
+            setQuickAIMode(preferredMode)
+        }
     }
 
-    /// 把当前输入作为 Quick AI 问题发送（Quick AI 模式下按 `Enter`）：尚未提问时开始对话，已有对话时作为追问。
-    /// 问题移到回答区、输入框清空，回答流式写入最后一轮。没有可发送的内容或上一轮仍在输出时返回 nil。
+    /// 标题栏左侧 `‹` 返回搜索：不中断后台流式任务；Chat 空闲会话随返回清掉，Agent 持久化会话保持可续聊。
+    func returnToSearch() {
+        guard isQuickAIModeActive else { return }
+        if quickAIMode == .chat, chatSession?.isStreaming != true {
+            discardChatSession()
+        }
+        isQuickAIModeActive = false
+        syncActiveSession()
+        refreshSearchResults()
+    }
+
+    /// `⇧Tab` 或点击胶囊/标题栏切换控件，在 Chat 与 Agent 间直接切换并记住选择。
+    func toggleChatAndAgentMode() {
+        guard manageAgentSession != nil else { return }
+        switchQuickAIMode(to: quickAIMode == .chat ? .agent : .chat)
+    }
+
+    /// 显式切到 Chat 或 Agent 模式；Chat 与 Agent 各自保留独立会话状态。
+    func switchQuickAIMode(to mode: QuickAIMode) {
+        if mode == .agent, manageAgentSession == nil { return }
+        isActionSheetVisible = false
+        isQuickAIModeActive = true
+        setQuickAIMode(mode)
+    }
+
+    /// 新对话（`⌘N` 或标题栏的「新对话」）：
+    /// - Chat 模式：丢弃当前内存对话，回到 Chat 胶囊；
+    /// - Agent 模式：取消可能运行中的轮次、清空当前与持久化的 `session_id`，回到 Agent 胶囊（追问框草稿保留）。
+    func startNewQuickAIConversation() {
+        guard isQuickAIModeActive else { return }
+        switch quickAIMode {
+        case .chat:
+            guard chatSession != nil else { return }
+            discardChatSession()
+            syncActiveSession()
+        case .agent:
+            guard agentSession != nil || resumableAgentSessionID != nil else { return }
+            clearPersistedAgentSessionID()
+            discardInMemoryAgentSession(notifyServerCancel: true)
+            syncActiveSession()
+        }
+    }
+
+    // MARK: - Quick AI 提问与重试
+
+    /// 把当前输入作为问题发送（Quick AI 模式下按 `Enter`）：按当前模式路由到 Chat 或 Agent。
+    /// Agent 模式下输入 `/compact` 触发手动上下文压缩。
     @discardableResult
     func startQuickAI() -> Task<Void, Never>? {
         let question = normalizedQuery
-        guard askQuickAI != nil, isQuickAIModeActive, !question.isEmpty,
-              quickAISession?.isStreaming != true else { return nil }
+        guard isQuickAIModeActive, !question.isEmpty else { return nil }
 
-        if quickAISession == nil {
-            let modelName = settingsStore.load().quickAIModel.trimmingCharacters(in: .whitespacesAndNewlines)
-            quickAISession = QuickAISession(question: question, modelName: modelName)
-        } else {
-            quickAISession?.append(question: question)
+        switch quickAIMode {
+        case .chat:
+            return startChatQuickAI(question: question)
+        case .agent:
+            if question.lowercased() == "/compact" {
+                query = ""
+                return compactCurrentAgentSession()
+            }
+            return startAgentTurn(message: question)
         }
-        query = ""
-        return streamLastQuickAITurn()
     }
 
-    /// 重试最后一轮（失败或没有收到回答时按 `Enter`）：沿用这一轮的问题，输入框中的草稿不变。
-    /// 没有对话或仍在输出时返回 nil。
+    /// 重试最后一轮（失败或没有收到回答时按 `Enter`）。
     @discardableResult
     func retryQuickAI() -> Task<Void, Never>? {
-        guard quickAISession?.isStreaming == false else { return nil }
-        quickAISession?.restartLastTurn()
-        return streamLastQuickAITurn()
+        switch quickAIMode {
+        case .chat:
+            guard chatSession?.isStreaming == false else { return nil }
+            chatSession?.restartLastTurn()
+            syncActiveSession()
+            return streamLastChatTurn()
+        case .agent:
+            guard let session = agentSession, !session.isStreaming, session.pendingApproval == nil else { return nil }
+            agentSession?.restartLastTurn()
+            syncActiveSession()
+            return streamLastAgentTurn(needsHistoryHydration: false)
+        }
     }
 
-    /// 中断进行中的回答，保留已经到达的内容，避免隐藏面板时在淡出途中改变面板高度。
+    /// 中断当前模式的流式输出：
+    /// - Chat 模式：取消本地流并保留已到达内容；
+    /// - Agent 模式：显式调用 `/cancel` 通知云端释放会话锁并留在面板。
     func stopQuickAI() {
-        guard quickAIRequest.stop() else { return }
-        if quickAISession?.isStreaming == true {
-            quickAISession?.lastTurn.state = .finished
+        switch quickAIMode {
+        case .chat:
+            stopChatQuickAI()
+        case .agent:
+            cancelAgentTurn(notifyServer: true)
         }
+    }
+
+    /// Agent 运行或等待审批时按第一次 `Esc`：仅中断本轮，留在面板方便纠偏。返回 true 表示拦截了此次 Esc。
+    @discardableResult
+    func cancelActiveAgentTurnIfRunning() -> Bool {
+        guard isQuickAIModeActive, quickAIMode == .agent,
+              let session = agentSession,
+              session.isStreaming || session.pendingApproval != nil else {
+            return false
+        }
+        cancelAgentTurn(notifyServer: true)
+        return true
     }
 
     func markQuickAIAnswerCopied() {
-        quickAISession?.isAnswerCopied = true
-        // 提示显示一会儿就收起；再次复制时重新计时。
+        switch quickAIMode {
+        case .chat:
+            chatSession?.isAnswerCopied = true
+        case .agent:
+            agentSession?.isAnswerCopied = true
+        }
+        syncActiveSession()
         quickAICopiedHintTask?.cancel()
         quickAICopiedHintTask = Task { [weak self] in
             try? await Task.sleep(for: Self.quickAICopiedHintDuration)
-            guard !Task.isCancelled else { return }
-            self?.quickAISession?.isAnswerCopied = false
+            guard !Task.isCancelled, let self else { return }
+            self.chatSession?.isAnswerCopied = false
+            self.agentSession?.isAnswerCopied = false
+            self.syncActiveSession()
         }
     }
+
+    // MARK: - Agent 审批、历史会话与手动压缩
+
+    /// 提交当前挂起的工具调用人工审批结果（`approved: true` 允许 / `false` 拒绝）。
+    @discardableResult
+    func submitPendingAgentApproval(approved: Bool) -> Task<Void, Never>? {
+        guard let manageAgentSession,
+              let sessionID = agentSession?.remoteSessionID,
+              let pending = agentSession?.pendingApproval,
+              !pending.isSubmitting else { return nil }
+
+        agentSession?.pendingApproval?.isSubmitting = true
+        agentSession?.notice = nil
+        syncActiveSession()
+
+        let approvalID = pending.request.approvalID
+        return Task { [weak self] in
+            do {
+                try await manageAgentSession.submitApproval(
+                    sessionID: sessionID,
+                    approvalID: approvalID,
+                    approved: approved
+                )
+                guard let self else { return }
+                if self.agentSession?.pendingApproval?.request.approvalID == approvalID {
+                    self.agentSession?.pendingApproval = nil
+                    self.syncActiveSession()
+                }
+            } catch let error as ApplicationError {
+                guard let self else { return }
+                if case .agentApprovalExpired(let reason) = error {
+                    if self.agentSession?.pendingApproval?.request.approvalID == approvalID {
+                        self.agentSession?.pendingApproval = nil
+                    }
+                    self.agentSession?.notice = reason
+                } else {
+                    if self.agentSession?.pendingApproval?.request.approvalID == approvalID {
+                        self.agentSession?.pendingApproval?.isSubmitting = false
+                    }
+                    self.agentSession?.notice = LauncherErrorMessage.message(for: error)
+                }
+                self.syncActiveSession()
+            } catch {
+                guard let self else { return }
+                if self.agentSession?.pendingApproval?.request.approvalID == approvalID {
+                    self.agentSession?.pendingApproval?.isSubmitting = false
+                }
+                self.agentSession?.notice = LauncherErrorMessage.message(for: error)
+                self.syncActiveSession()
+            }
+        }
+    }
+
+    /// 拉取云端近期 `oi` 渠道的 Agent 会话列表，供弹出历史选择器展示。
+    @discardableResult
+    func loadAgentHistorySessions() -> Task<Void, Never>? {
+        guard let manageAgentSession else { return nil }
+        agentHistoryTask?.cancel()
+        isLoadingAgentHistory = true
+        agentHistoryError = nil
+        let task = Task { [weak self] in
+            do {
+                let sessions = try await manageAgentSession.listSessions(limit: 20)
+                guard !Task.isCancelled, let self else { return }
+                self.agentHistorySessions = sessions
+                self.isLoadingAgentHistory = false
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self else { return }
+                self.agentHistoryError = LauncherErrorMessage.message(for: error)
+                self.isLoadingAgentHistory = false
+            }
+        }
+        agentHistoryTask = task
+        return task
+    }
+
+    /// 切换到指定的历史云端会话：拉取历史轮次与工具摘要并持久化为当前 `session_id`。
+    @discardableResult
+    func selectAgentHistorySession(_ summary: AgentSessionSummary) -> Task<Void, Never>? {
+        guard let manageAgentSession else { return nil }
+        cancelAgentTurn(notifyServer: true)
+        isQuickAIModeActive = true
+        setQuickAIMode(.agent)
+
+        agentTurnGeneration += 1
+        let generation = agentTurnGeneration
+        let task = Task { [weak self] in
+            do {
+                let detail = try await manageAgentSession.getSession(sessionID: summary.sessionID)
+                guard !Task.isCancelled, let self, self.agentTurnGeneration == generation else { return }
+                let historyTurns = Self.makeHistoryTurns(from: detail.turns)
+                self.persistAgentSessionID(detail.sessionID)
+                if historyTurns.isEmpty {
+                    // 空会话（无轮次）回到胶囊并保持绑定该 session_id
+                    self.agentSession = nil
+                } else {
+                    self.agentSession = QuickAISession(
+                        mode: .agent,
+                        modelName: detail.model,
+                        remoteSessionID: detail.sessionID,
+                        turns: historyTurns
+                    )
+                }
+                self.syncActiveSession()
+                self.quickAIRestoreRequest &+= 1
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, self.agentTurnGeneration == generation else { return }
+                if self.agentSession == nil {
+                    var failed = QuickAISession(question: summary.preview, modelName: summary.model, mode: .agent)
+                    failed.lastTurn.state = .failed(LauncherErrorMessage.message(for: error))
+                    self.agentSession = failed
+                } else {
+                    self.agentSession?.notice = LauncherErrorMessage.message(for: error)
+                }
+                self.syncActiveSession()
+            }
+        }
+        agentTurnTask = task
+        return task
+    }
+
+    /// 手动触发当前云端 Agent 会话的上下文压缩（输入 `/compact` 或菜单触发）。
+    @discardableResult
+    func compactCurrentAgentSession() -> Task<Void, Never>? {
+        guard let manageAgentSession else { return nil }
+        guard agentSession?.isStreaming != true,
+              agentSession?.pendingApproval == nil,
+              agentSession?.isCompacting != true else { return nil }
+
+        guard let sessionID = agentSession?.remoteSessionID ?? resumableAgentSessionID else {
+            if agentSession != nil {
+                agentSession?.notice = String(localized: "当前还没有可压缩的云端会话。")
+                syncActiveSession()
+            }
+            return nil
+        }
+
+        agentCompactTask?.cancel()
+        if agentSession == nil {
+            agentSession = QuickAISession(mode: .agent, modelName: "", remoteSessionID: sessionID, turns: [])
+        }
+        agentSession?.isCompacting = true
+        agentSession?.notice = String(localized: "正在压缩上下文…")
+        syncActiveSession()
+
+        let task = Task { [weak self] in
+            do {
+                let result = try await manageAgentSession.compactSession(sessionID: sessionID)
+                guard !Task.isCancelled, let self else { return }
+                self.agentSession?.isCompacting = false
+                self.agentSession?.notice = Self.compactionMessage(
+                    status: result.status,
+                    tokensBefore: result.tokensBefore,
+                    tokensAfter: result.tokensAfter,
+                    reason: result.reason
+                )
+                if self.agentSession?.turns.isEmpty == true {
+                    // 若本来是从胶囊直接压缩且没有本地轮次，顺手补齐云端历史让提示有上下文承载。
+                    if let detail = try? await manageAgentSession.getSession(sessionID: sessionID) {
+                        self.agentSession?.modelName = detail.model
+                        self.agentSession?.prependHistoryTurns(Self.makeHistoryTurns(from: detail.turns))
+                    }
+                }
+                self.syncActiveSession()
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self else { return }
+                self.agentSession?.isCompacting = false
+                self.agentSession?.notice = LauncherErrorMessage.message(for: error)
+                self.syncActiveSession()
+            }
+        }
+        agentCompactTask = task
+        return task
+    }
+
+    // MARK: - Action Sheet
 
     var currentAvailableActions: [ResultMenuAction] {
         guard let selectedResult else { return [] }
@@ -547,7 +925,426 @@ final class LauncherViewModel: ObservableObject {
         selectedActionIndex = nextIndex
     }
 
-    /// 用默认 App 在后台打开文件，与启动应用一致。
+    // MARK: - Chat 模式内部执行
+
+    private func startChatQuickAI(question: String) -> Task<Void, Never>? {
+        guard askQuickAI != nil, chatSession?.isStreaming != true else { return nil }
+        if chatSession == nil {
+            let modelName = settingsStore.load().quickAIModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            chatSession = QuickAISession(question: question, modelName: modelName, mode: .chat)
+        } else {
+            chatSession?.append(question: question)
+        }
+        query = ""
+        syncActiveSession()
+        return streamLastChatTurn()
+    }
+
+    private func streamLastChatTurn() -> Task<Void, Never>? {
+        guard let askQuickAI, let session = chatSession else { return nil }
+        isActionSheetVisible = false
+        updatePanelHeight()
+
+        let question = session.lastTurn.question
+        let history = session.history
+        return quickAIRequest.start { onDelta in
+            try await askQuickAI.execute(question: question, history: history, onDelta: onDelta)
+        } onCompletion: { [weak self] error in
+            guard let self else { return }
+            if let error {
+                self.chatSession?.lastTurn.state = .failed(LauncherErrorMessage.message(for: error))
+            } else {
+                self.chatSession?.lastTurn.state = .finished
+            }
+            self.syncActiveSession()
+        }
+    }
+
+    private func stopChatQuickAI() {
+        guard quickAIRequest.stop() else { return }
+        if chatSession?.isStreaming == true {
+            chatSession?.lastTurn.state = .finished
+            syncActiveSession()
+        }
+    }
+
+    private func discardChatSession() {
+        stopChatQuickAI()
+        quickAIRequest.discard()
+        chatSession = nil
+        if !hasAnyQuickAISession {
+            quickAIClosedAt = nil
+        }
+    }
+
+    // MARK: - Agent 模式内部执行
+
+    private func startAgentTurn(message: String) -> Task<Void, Never>? {
+        guard manageAgentSession != nil,
+              agentSession?.isStreaming != true,
+              agentSession?.pendingApproval == nil,
+              agentSession?.isCompacting != true else { return nil }
+
+        let persistedID = resumableAgentSessionID
+        let needsHistoryHydration: Bool
+        if agentSession == nil {
+            agentSession = QuickAISession(
+                question: message,
+                modelName: "",
+                mode: .agent,
+                remoteSessionID: persistedID
+            )
+            needsHistoryHydration = persistedID != nil
+        } else {
+            if agentSession?.remoteSessionID == nil {
+                agentSession?.remoteSessionID = persistedID
+            }
+            agentSession?.append(question: message)
+            needsHistoryHydration = false
+        }
+        query = ""
+        syncActiveSession()
+        return streamLastAgentTurn(needsHistoryHydration: needsHistoryHydration)
+    }
+
+    private func streamLastAgentTurn(needsHistoryHydration: Bool) -> Task<Void, Never>? {
+        guard let manageAgentSession, let currentSession = agentSession else { return nil }
+        isActionSheetVisible = false
+        updatePanelHeight()
+
+        agentTurnTask?.cancel()
+        agentTextBuffer.discard()
+        agentReasoningBuffer.discard()
+        agentTurnGeneration += 1
+        let generation = agentTurnGeneration
+        let message = currentSession.lastTurn.question
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                var sessionID = self.agentSession?.remoteSessionID ?? self.resumableAgentSessionID
+                var didRecreateExpiredSession = false
+
+                // 1. 若从胶囊续接持久化的 session_id，先无锁拉取历史轮次补在上方，顺便校验会话是否存在。
+                if needsHistoryHydration, let existingID = sessionID {
+                    do {
+                        let detail = try await manageAgentSession.getSession(sessionID: existingID)
+                        guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
+                        self.agentSession?.modelName = detail.model
+                        let historyTurns = Self.makeHistoryTurns(from: detail.turns)
+                        self.agentSession?.prependHistoryTurns(historyTurns)
+                        self.syncActiveSession()
+                    } catch ApplicationError.agentSessionNotFound {
+                        guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
+                        self.clearPersistedAgentSessionID()
+                        self.agentSession?.remoteSessionID = nil
+                        sessionID = nil
+                        didRecreateExpiredSession = true
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        // 仅拉取历史失败时（如临时网络波动）仍交由下方主流程处理或直接报错。
+                        throw error
+                    }
+                }
+
+                // 2. 尚未创建云端会话时懒创建。
+                if sessionID == nil {
+                    let created = try await manageAgentSession.createSession()
+                    guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
+                    sessionID = created.sessionID
+                    self.agentSession?.remoteSessionID = created.sessionID
+                    self.agentSession?.modelName = created.model
+                    self.persistAgentSessionID(created.sessionID)
+                    if didRecreateExpiredSession {
+                        self.agentSession?.notice = String(localized: "原云端会话不存在，已自动开启新会话。")
+                    }
+                    self.syncActiveSession()
+                }
+
+                guard let activeSessionID = sessionID else { return }
+
+                // 3. 发起 SSE 流式对话；若遇到 404 session_not_found（且尚未重试过）则清空旧 ID 自动重建重试 1 次。
+                do {
+                    try await self.runAgentStream(
+                        manageAgentSession: manageAgentSession,
+                        sessionID: activeSessionID,
+                        message: message,
+                        generation: generation
+                    )
+                } catch ApplicationError.agentSessionNotFound where !didRecreateExpiredSession {
+                    guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
+                    self.clearPersistedAgentSessionID()
+                    let created = try await manageAgentSession.createSession()
+                    guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
+                    self.agentSession?.remoteSessionID = created.sessionID
+                    self.agentSession?.modelName = created.model
+                    self.persistAgentSessionID(created.sessionID)
+                    self.agentSession?.notice = String(localized: "原云端会话不存在，已自动开启新会话。")
+                    self.syncActiveSession()
+                    try await self.runAgentStream(
+                        manageAgentSession: manageAgentSession,
+                        sessionID: created.sessionID,
+                        message: message,
+                        generation: generation
+                    )
+                }
+
+                guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
+                self.agentReasoningBuffer.flush()
+                self.agentTextBuffer.flush()
+                if self.agentSession?.isStreaming == true {
+                    self.agentSession?.lastTurn.state = .finished
+                }
+                self.agentSession?.pendingApproval = nil
+                self.syncActiveSession()
+            } catch is CancellationError {
+                return
+            } catch {
+                guard self.agentTurnGeneration == generation else { return }
+                self.agentReasoningBuffer.flush()
+                self.agentTextBuffer.flush()
+                self.agentSession?.pendingApproval = nil
+                self.agentSession?.lastTurn.state = .failed(LauncherErrorMessage.message(for: error))
+                self.syncActiveSession()
+            }
+
+            if self.agentTurnGeneration == generation {
+                self.agentTurnTask = nil
+            }
+        }
+        agentTurnTask = task
+        return task
+    }
+
+    private func runAgentStream(
+        manageAgentSession: ManageAgentSession,
+        sessionID: String,
+        message: String,
+        generation: Int
+    ) async throws {
+        try await manageAgentSession.streamTurn(sessionID: sessionID, message: message) { [weak self] event in
+            guard let self, self.agentTurnGeneration == generation else { return }
+            self.handleAgentEvent(event)
+        }
+    }
+
+    private func handleAgentEvent(_ event: AgentStreamEvent) {
+        switch event {
+        case .turnStart(let sessionID, _, _, _):
+            agentSession?.remoteSessionID = sessionID
+            syncActiveSession()
+        case .reasoningDelta(let text):
+            agentReasoningBuffer.append(text)
+        case .textDelta(let text):
+            agentReasoningBuffer.flush()
+            agentTextBuffer.append(text)
+        case .toolStart(let callID, let toolName, let summary, let prettyJSON):
+            agentReasoningBuffer.flush()
+            agentTextBuffer.flush()
+            agentSession?.recordToolStart(
+                callID: callID,
+                toolName: toolName,
+                argumentsSummary: summary,
+                argumentsJSON: prettyJSON
+            )
+            syncActiveSession()
+        case .approvalRequired(let request):
+            agentReasoningBuffer.flush()
+            agentTextBuffer.flush()
+            agentSession?.markToolWaitingApproval(callID: request.callID)
+            agentSession?.pendingApproval = QuickAISession.PendingApproval(
+                request: request,
+                receivedAt: now()
+            )
+            syncActiveSession()
+            if !isPanelPresented {
+                let body = request.reason.isEmpty
+                    ? String(localized: "工具「\(request.toolName)」等待人工确认，请呼出 OI 处理。")
+                    : String(localized: "工具「\(request.toolName)」等待确认：\(request.reason)")
+                notifier.notify(title: String(localized: "OIMate 需要确认操作"), body: body)
+            }
+        case .toolApproval(let approval):
+            agentSession?.recordToolApproval(approval)
+            syncActiveSession()
+        case .toolFinish(let finish):
+            agentSession?.recordToolFinish(finish)
+            syncActiveSession()
+        case .compaction(let compaction):
+            agentSession?.lastTurn.compaction = QuickAISession.CompactionNotice(
+                status: compaction.status,
+                tokensBefore: compaction.tokensBefore,
+                tokensAfter: compaction.tokensAfter,
+                reason: compaction.reason
+            )
+            syncActiveSession()
+        case .turnDone:
+            agentReasoningBuffer.flush()
+            agentTextBuffer.flush()
+            agentSession?.pendingApproval = nil
+            agentSession?.lastTurn.state = .finished
+            syncActiveSession()
+        case .turnCancelled:
+            agentReasoningBuffer.flush()
+            agentTextBuffer.flush()
+            agentSession?.markLastTurnCancelled()
+            syncActiveSession()
+        case .error(_, let message):
+            agentReasoningBuffer.flush()
+            agentTextBuffer.flush()
+            agentSession?.pendingApproval = nil
+            agentSession?.lastTurn.state = .failed(LauncherErrorMessage.message(for: ApplicationError.agentRequestFailed(reason: message)))
+            syncActiveSession()
+        }
+    }
+
+    private func cancelAgentTurn(notifyServer: Bool) {
+        let wasActive = agentTurnTask != nil || agentSession?.isStreaming == true || agentSession?.pendingApproval != nil
+        guard wasActive else { return }
+        let sessionID = agentSession?.remoteSessionID
+        agentTurnGeneration += 1
+        agentTurnTask?.cancel()
+        agentTurnTask = nil
+        agentReasoningBuffer.flush()
+        agentTextBuffer.flush()
+        agentSession?.markLastTurnCancelled()
+        syncActiveSession()
+
+        if notifyServer, let manageAgentSession, let sessionID {
+            Task {
+                await manageAgentSession.cancelTurn(sessionID: sessionID)
+            }
+        }
+    }
+
+    private func discardInMemoryAgentSession(notifyServerCancel: Bool = false) {
+        if notifyServerCancel {
+            cancelAgentTurn(notifyServer: true)
+        } else {
+            agentTurnGeneration += 1
+            agentTurnTask?.cancel()
+            agentTurnTask = nil
+            agentReasoningBuffer.discard()
+            agentTextBuffer.discard()
+        }
+        agentCompactTask?.cancel()
+        agentCompactTask = nil
+        agentSession = nil
+        if !hasAnyQuickAISession {
+            quickAIClosedAt = nil
+        }
+    }
+
+    private func setQuickAIMode(_ mode: QuickAIMode) {
+        let modeChanged = quickAIMode != mode
+        quickAIMode = mode
+        if manageAgentSession != nil {
+            var updated = settingsStore.load()
+            if updated.quickAIMode != mode {
+                updated.quickAIMode = mode
+                settingsStore.save(updated)
+            }
+        }
+        syncActiveSession()
+        if modeChanged, quickAISession != nil {
+            quickAIRestoreRequest &+= 1
+        }
+    }
+
+    private func syncActiveSession() {
+        let target: QuickAISession? = if isQuickAIModeActive {
+            switch quickAIMode {
+            case .chat: chatSession
+            case .agent: agentSession
+            }
+        } else {
+            nil
+        }
+        if quickAISession != target {
+            quickAISession = target
+        }
+        updatePanelHeight()
+    }
+
+    private var hasAnyQuickAISession: Bool {
+        chatSession != nil || agentSession != nil
+    }
+
+    private func persistAgentSessionID(_ sessionID: String) {
+        guard let manageAgentSession,
+              let baseURLKey = manageAgentSession.currentBaseURLKey() else { return }
+        var updated = settingsStore.load()
+        updated.agentLastSessionID = sessionID
+        updated.agentLastSessionBaseURL = baseURLKey
+        settingsStore.save(updated)
+    }
+
+    private func clearPersistedAgentSessionID() {
+        var updated = settingsStore.load()
+        guard !updated.agentLastSessionID.isEmpty || !updated.agentLastSessionBaseURL.isEmpty else { return }
+        updated.agentLastSessionID = ""
+        updated.agentLastSessionBaseURL = ""
+        settingsStore.save(updated)
+    }
+
+    private static func makeHistoryTurns(from items: [AgentTurnHistoryItem]) -> [QuickAISession.Turn] {
+        items.map { item in
+            let tools = item.tools.map { tool in
+                let status: QuickAISession.ToolCall.Status = switch tool.status {
+                case "ok": .ok
+                case "denied": .denied
+                case "timeout": .timeout
+                case "cancelled": .cancelled
+                default: tool.isError ? .error : .ok
+                }
+                return QuickAISession.ToolCall(
+                    callID: tool.callID,
+                    toolName: tool.toolName,
+                    argumentsSummary: "",
+                    argumentsJSON: "",
+                    status: status,
+                    durationMs: tool.durationMs
+                )
+            }
+            return QuickAISession.Turn(
+                question: item.userMessage,
+                answer: item.assistantMessage,
+                state: .finished,
+                toolCalls: tools
+            )
+        }
+    }
+
+    private static func compactionMessage(
+        status: String,
+        tokensBefore: Int,
+        tokensAfter: Int,
+        reason: String
+    ) -> String {
+        switch status {
+        case "compacted":
+            let before = Self.formatTokenCount(tokensBefore)
+            let after = Self.formatTokenCount(tokensAfter)
+            return String(localized: "已压缩上下文：\(before) → \(after)")
+        case "skipped":
+            return reason.isEmpty ? String(localized: "历史较短，无需压缩上下文。") : reason
+        default:
+            return reason.isEmpty
+                ? String(localized: "上下文压缩失败，原有历史未受影响。")
+                : String(localized: "上下文压缩失败：\(reason)")
+        }
+    }
+
+    static func formatTokenCount(_ tokens: Int) -> String {
+        if tokens >= 1000 {
+            let kilo = Double(tokens) / 1000.0
+            return String(format: "%.1fk", kilo)
+        }
+        return "\(tokens)"
+    }
+
+    // MARK: - 打开与检索辅助
+
     @discardableResult
     private func open(_ file: FileDescriptor) -> Task<Void, Never>? {
         guard let openFile else { return nil }
@@ -560,7 +1357,6 @@ final class LauncherViewModel: ObservableObject {
         }
     }
 
-    /// 在默认浏览器中后台打开网址，与启动应用一致。
     @discardableResult
     private func openExternalURL(_ url: URL) -> Task<Void, Never>? {
         guard let openURL else { return nil }
@@ -573,40 +1369,9 @@ final class LauncherViewModel: ObservableObject {
         }
     }
 
-    /// 打开在后台进行，失败时面板已经收起，只能经系统通知告知。
     private func notifyOpenFailure(_ error: Error) {
         let notification = LauncherErrorMessage.notification(for: error)
         notifier.notify(title: notification.title, body: notification.body)
-    }
-
-    /// 为最后一轮发起请求，带上此前各轮的问答（见 `QuickAISession.history`）。
-    private func streamLastQuickAITurn() -> Task<Void, Never>? {
-        guard let askQuickAI, let session = quickAISession else { return nil }
-        isActionSheetVisible = false
-        updatePanelHeight()
-
-        let question = session.lastTurn.question
-        let history = session.history
-        // 中断（Esc、隐藏面板、返回检索）后到达的增量与错误由 `quickAIRequest` 丢弃。
-        return quickAIRequest.start { onDelta in
-            try await askQuickAI.execute(question: question, history: history, onDelta: onDelta)
-        } onCompletion: { [weak self] error in
-            if let error {
-                self?.quickAISession?.lastTurn.state = .failed(LauncherErrorMessage.message(for: error))
-            } else {
-                self?.quickAISession?.lastTurn.state = .finished
-            }
-        }
-    }
-
-    /// 丢弃当前对话（之后不再恢复）；Quick AI 模式本身保持不变。
-    private func discardQuickAISession() {
-        stopQuickAI()
-        quickAIRequest.discard()
-        quickAIClosedAt = nil
-        guard quickAISession != nil else { return }
-        quickAISession = nil
-        updatePanelHeight()
     }
 
     private func refreshSearchResults() {
@@ -626,7 +1391,6 @@ final class LauncherViewModel: ObservableObject {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 以 `/` 或 `~` 开头的输入按路径处理：只做路径直达，不做文件搜索，以免列出名称无关的文件。
     private var isPathQuery: Bool {
         normalizedQuery.hasPrefix("/") || normalizedQuery.hasPrefix("~")
     }
@@ -656,8 +1420,6 @@ final class LauncherViewModel: ObservableObject {
         }
     }
 
-    /// 重新筛选应用；返回是否保留了原选择，未保留时选择归零。`preservingSelection` 用于后台目录刷新：
-    /// 选中的结果仍在时保持选中与操作菜单，避免用户正用方向键挑选时被拉回第一项、回车打开别的应用。
     @discardableResult
     private func updateFilteredApps(preservingSelection: Bool = false) -> Bool {
         let previousSelectionID = preservingSelection ? selectedResult?.id : nil
@@ -673,16 +1435,12 @@ final class LauncherViewModel: ObservableObject {
             updatePanelHeight()
             return true
         }
-        // 选择归零会让展开中的操作菜单目标漂移，必须同步收起。
         isActionSheetVisible = false
         selectedIndex = 0
         updatePanelHeight()
         return false
     }
 
-    /// 路径直达在后台查看文件系统：路径落在无响应的网络卷上时可能阻塞数秒，不能逐字卡住主线程。
-    /// 过期的结果按 generation 丢弃，最新的输入总是胜出；查看期间保留上一次的直达行，
-    /// 逐字输入一个仍然存在的路径时，直达行不会先消失再出现、带着面板高度来回跳动。
     private func schedulePathLookup() {
         pathLookupTask?.cancel()
         pathLookupTask = nil
@@ -700,7 +1458,6 @@ final class LauncherViewModel: ObservableObject {
             self.pathLookupTask = nil
             guard item != self.pathResult else { return }
             self.pathResult = item
-            // 直达行排在最前，其后的结果整体移动：选择回到第一项，展开中的操作菜单随之收起。
             self.isActionSheetVisible = false
             self.selectedIndex = 0
             self.updatePanelHeight()
@@ -708,10 +1465,6 @@ final class LauncherViewModel: ObservableObject {
         }
     }
 
-    /// 带防抖的文件查询；过期结果按 generation 丢弃，最新的查询总是胜出。查询失败时文件分组留空。
-    /// 检索期间保留上一批文件结果（与原生 Spotlight 一致），否则每敲一个字
-    /// 面板都会先塌成状态页再弹回列表，快速输入时剧烈抖动。只保留名称仍包含
-    /// 新查询的条目，回车才不会打开与当前输入不符的旧文件。
     private func scheduleFileSearch() {
         fileSearchTask?.cancel()
         fileSearchTask = nil
@@ -746,7 +1499,6 @@ final class LauncherViewModel: ObservableObject {
                 self.fileSearchState = .loaded
                 self.updatePanelHeight()
             } catch is CancellationError {
-                // 仅 cancelOperations() 会在不递增 generation 的情况下取消，此时保持 idle。
                 guard let self, self.fileSearchGeneration == generation else { return }
                 self.fileSearchState = .idle
             } catch {

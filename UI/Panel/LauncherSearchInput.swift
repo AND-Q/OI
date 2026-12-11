@@ -1,11 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// 占位文字与搜索图标走 AppKit 原生的材质渲染；Quick AI 模式下搜索图标换成强调色的 ✨。
+/// 占位文字与搜索图标走 AppKit 原生的材质渲染；Quick AI 模式下图标随 Chat / Agent 切换。
 struct LauncherSearchInput: NSViewRepresentable {
     @Binding var query: String
     var style: LauncherSearchInputView.Style = .search
     let isQuickAIMode: Bool
+    var quickAIMode: QuickAIMode = .chat
+    var hasResumableAgentSession: Bool = false
     let focusRequest: Int
     let onSubmit: () -> Void
 
@@ -16,7 +18,13 @@ struct LauncherSearchInput: NSViewRepresentable {
     func updateNSView(_ nsView: LauncherSearchInputView, context: Context) {
         nsView.onQueryChange = { query = $0 }
         nsView.onSubmit = onSubmit
-        nsView.update(query: query, isQuickAIMode: isQuickAIMode, focusRequest: focusRequest)
+        nsView.update(
+            query: query,
+            isQuickAIMode: isQuickAIMode,
+            quickAIMode: quickAIMode,
+            hasResumableAgentSession: hasResumableAgentSession,
+            focusRequest: focusRequest
+        )
     }
 }
 
@@ -28,10 +36,16 @@ final class LauncherSearchInputView: NSView, NSTextFieldDelegate {
         case followUp
     }
 
+    private enum IconKind: Equatable {
+        case search
+        case chat
+        case agent
+    }
+
     let textField = NSTextField()
     private let style: Style
     private let searchIcon = NSImageView()
-    private var isShowingQuickAIIcon = false
+    private var currentIconKind: IconKind = .search
     private var lastFocusRequest: Int?
     var onQueryChange: ((String) -> Void)?
     var onSubmit: (() -> Void)?
@@ -92,10 +106,24 @@ final class LauncherSearchInputView: NSView, NSTextFieldDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(query: String, isQuickAIMode: Bool, focusRequest: Int) {
+    func update(
+        query: String,
+        isQuickAIMode: Bool,
+        quickAIMode: QuickAIMode = .chat,
+        hasResumableAgentSession: Bool = false,
+        focusRequest: Int
+    ) {
         let placeholder = switch style {
         case .search:
-            isQuickAIMode ? String(localized: "向 AI 提问，按回车发送") : String(localized: "聚焦搜索")
+            if !isQuickAIMode {
+                String(localized: "聚焦搜索")
+            } else if quickAIMode == .agent {
+                hasResumableAgentSession
+                    ? String(localized: "继续上次会话，按回车发送（⌘N 新对话）")
+                    : String(localized: "向 OIMate 提问，按回车发送")
+            } else {
+                String(localized: "向 AI 提问，按回车发送")
+            }
         case .followUp:
             String(localized: "继续追问")
         }
@@ -103,11 +131,25 @@ final class LauncherSearchInputView: NSView, NSTextFieldDelegate {
             textField.placeholderString = placeholder
             textField.setAccessibilityLabel(placeholder)
         }
-        // 左侧图标表明此时输入的是检索词还是问题。
-        if isShowingQuickAIIcon != isQuickAIMode {
-            isShowingQuickAIIcon = isQuickAIMode
-            searchIcon.image = Self.iconImage(named: isQuickAIMode ? "sparkles" : "magnifyingglass")
-            searchIcon.contentTintColor = isQuickAIMode ? .controlAccentColor : .placeholderTextColor
+        // 左侧图标表明此时是检索、Chat 直连还是 Agent 云端。
+        let targetIcon: IconKind = if !isQuickAIMode {
+            .search
+        } else {
+            quickAIMode == .agent ? .agent : .chat
+        }
+        if currentIconKind != targetIcon {
+            currentIconKind = targetIcon
+            switch targetIcon {
+            case .search:
+                searchIcon.image = Self.iconImage(named: "magnifyingglass")
+                searchIcon.contentTintColor = .placeholderTextColor
+            case .chat:
+                searchIcon.image = Self.iconImage(named: "sparkles")
+                searchIcon.contentTintColor = .controlAccentColor
+            case .agent:
+                searchIcon.image = Self.iconImage(named: "brain.head.profile")
+                searchIcon.contentTintColor = .controlAccentColor
+            }
         }
 
         // SwiftUI 在面板动画期间也会更新这个桥接视图。输入法仍在组字时，绝不替换未上屏的文字。

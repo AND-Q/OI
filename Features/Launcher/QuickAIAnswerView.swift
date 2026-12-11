@@ -1,16 +1,20 @@
 import SwiftUI
 
-/// Quick AI 回答区：按轮次往下排列的提问与流式显示的 Markdown 回答，追问框以玻璃胶囊浮在对话底部，
-/// 对话从它下面滚过。追问框里的输入控件由面板提供（`input`），与顶部的检索框是同一种原生输入框。
+/// Quick AI 回答区：按轮次往下排列的提问、Agent 思考/工具进度与流式显示的 Markdown 回答；
+/// 追问框以玻璃胶囊浮在对话底部（存在挂起审批时审批卡片固定停靠在追问框正上方）。
 @MainActor
 struct QuickAIAnswerView<Input: View>: View {
     let session: QuickAISession
     let returnAction: QuickAISession.ReturnAction
     let scrollRequest: QuickAIScrollRequest
-    /// 再次呼出回到这段对话时递增，滚到最后一轮的顶部。
+    /// 再次呼出回到这段对话或切换模式/会话时递增，滚到最后一轮的顶部。
     let restoreRequest: Int
     /// 复制代码块（代码块右上角的「复制」）。
     let onCopyCode: (String) -> Void
+    /// 批准当前挂起的 Agent 工具审批请求。
+    let onApprove: () -> Void
+    /// 拒绝当前挂起的 Agent 工具审批请求。
+    let onDeny: () -> Void
     let input: Input
 
     /// `↑` / `↓` 每次滚动的距离。
@@ -32,6 +36,8 @@ struct QuickAIAnswerView<Input: View>: View {
         scrollRequest: QuickAIScrollRequest,
         restoreRequest: Int,
         onCopyCode: @escaping (String) -> Void,
+        onApprove: @escaping () -> Void = {},
+        onDeny: @escaping () -> Void = {},
         @ViewBuilder input: () -> Input
     ) {
         self.session = session
@@ -39,12 +45,19 @@ struct QuickAIAnswerView<Input: View>: View {
         self.scrollRequest = scrollRequest
         self.restoreRequest = restoreRequest
         self.onCopyCode = onCopyCode
+        self.onApprove = onApprove
+        self.onDeny = onDeny
         self.input = input()
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if let notice = session.notice, !notice.isEmpty {
+                    sessionNoticeBanner(notice)
+                        .padding(.bottom, 12)
+                }
+
                 ForEach(Array(session.turns.enumerated()), id: \.offset) { index, turn in
                     VStack(alignment: .leading, spacing: 10) {
                         questionBubble(turn.question)
@@ -72,7 +85,7 @@ struct QuickAIAnswerView<Input: View>: View {
         }
         .scrollPosition($position)
         .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
-            // 追问框占去的底部（`contentInsets.bottom`）也可以滚动，滚到底时最后一行停在追问框上方。
+            // 底部停靠栏占去的区域（`contentInsets.bottom`）也可以滚动，滚到底时最后一行停在停靠栏上方。
             ScrollMetrics(
                 offset: geometry.contentOffset.y,
                 maxOffset: max(
@@ -86,12 +99,14 @@ struct QuickAIAnswerView<Input: View>: View {
         }
         // 发送新的问题时把这一轮平滑滚到顶部，回答在它下方往下长，输出期间不自动跟随到最后一行。
         .onChange(of: session.turns.count) {
+            guard !session.turns.isEmpty else { return }
             withAnimation(.easeOut(duration: 0.25)) {
                 position.scrollTo(id: session.turns.count - 1, anchor: .top)
             }
         }
-        // 再次呼出回到这段对话时同样从最后一轮开始；面板正在淡入，不必再加滚动动画。
+        // 再次呼出回到这段对话或切换历史会话时同样从最后一轮开始。
         .onChange(of: restoreRequest) {
+            guard !session.turns.isEmpty else { return }
             position.scrollTo(id: session.turns.count - 1, anchor: .top)
         }
         .onChange(of: scrollRequest) { _, request in
@@ -103,31 +118,36 @@ struct QuickAIAnswerView<Input: View>: View {
                 position.scrollTo(y: target)
             }
         }
-        // 底部经过追问框的内容由系统的滚动边缘效果渐进模糊，顶部仍用自己的渐隐。
         .scrollEdgeEffectStyle(.soft, for: .bottom)
-        // 遮罩要延伸到追问框下面，否则经过追问框的内容会在它上沿被整齐切掉。
         .mask { topFadeMask.ignoresSafeArea(edges: .bottom) }
-        // 追问框浮在对话底部：对话从玻璃胶囊下面滚过，玻璃才有内容可以折射。
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            composer
-                .frame(height: LauncherLayout.quickAIComposerHeight)
+            VStack(spacing: 0) {
+                if let pendingApproval = session.pendingApproval {
+                    AgentApprovalCard(
+                        pending: pendingApproval,
+                        onApprove: onApprove,
+                        onDeny: onDeny
+                    )
+                    .padding(.horizontal, 14)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                composer
+                    .frame(height: LauncherLayout.quickAIComposerHeight)
+            }
+            .animation(.easeOut(duration: 0.2), value: session.pendingApproval?.request.approvalID)
         }
-        // 面板展开动画开头的高度还容不下追问框时保持追问框的高度，向下超出的部分由面板裁掉，不往上盖住标题栏。
         .frame(minHeight: LauncherLayout.quickAIComposerHeight)
     }
 
-    /// 追问时最后一轮的最小高度：整个滚动区域减去下方留白，不扣追问框占去的部分，宁可回答很短时
-    /// 下方多出一段能滚动的空白，也要保证这一轮一定能滚到顶部。第一轮本来就在顶部，不需要。
     private var lastTurnMinHeight: CGFloat {
         max(metrics.containerHeight - Self.contentVerticalPadding, 0)
     }
 
-    /// 新的一轮从下方淡入；开启「减弱动态效果」时只淡入。
     private var turnTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12))
     }
 
-    /// 顶部边缘柔和渐隐：上方有翻过去的内容时淡出，内容不在标题栏下方被硬生生截断。
     private var topFadeMask: some View {
         let fadesTop = metrics.offset > 1
         return VStack(spacing: 0) {
@@ -136,6 +156,22 @@ struct QuickAIAnswerView<Input: View>: View {
             Color.black
         }
         .animation(.easeOut(duration: 0.15), value: fadesTop)
+    }
+
+    private func sessionNoticeBanner(_ message: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: session.isCompacting ? "arrow.trianglehead.2.clockwise" : "info.circle")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            Text(message)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     /// 提问显示为靠右的强调色气泡，与左侧的回答区分开；过长时换行，左侧至少留出一段空白。
@@ -158,34 +194,93 @@ struct QuickAIAnswerView<Input: View>: View {
     @ViewBuilder
     private func answer(of turn: QuickAISession.Turn) -> some View {
         let visibleAnswer = turn.visibleAnswer
-        if visibleAnswer.isEmpty {
-            switch turn.state {
-            case .streaming:
-                ThinkingIndicator()
-            case .finished:
-                Text("没有收到回答")
-                    .foregroundStyle(.secondary)
-            case .failed(let message):
-                errorLabel(message)
+        let isStreaming = turn.state == .streaming
+
+        VStack(alignment: .leading, spacing: 8) {
+            if !turn.reasoning.isEmpty {
+                AgentReasoningBlock(
+                    text: turn.reasoning,
+                    isStreaming: isStreaming,
+                    hasStartedAnswer: !visibleAnswer.isEmpty
+                )
             }
-        } else {
-            let blocks = MarkdownParser.blocks(from: visibleAnswer)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                    MarkdownBlockView(block: block, onCopyCode: onCopyCode)
-                        .padding(.top, index == 0 ? 0 : Self.spacing(between: blocks[index - 1], and: block))
+
+            if !turn.toolCalls.isEmpty {
+                AgentToolCallsBlock(
+                    toolCalls: turn.toolCalls,
+                    isTurnStreaming: isStreaming,
+                    totalDurationMs: turn.totalToolDurationMs
+                )
+            }
+
+            if let compaction = turn.compaction, compaction.status == "compacted" {
+                compactionRow(compaction)
+            }
+
+            if visibleAnswer.isEmpty {
+                switch turn.state {
+                case .streaming:
+                    // 已有活跃工具或思考条时不再叠加占高度的大呼吸动画。
+                    if turn.toolCalls.isEmpty && turn.reasoning.isEmpty {
+                        ThinkingIndicator()
+                    } else if !turn.toolCalls.contains(where: \.isActive) {
+                        ThinkingIndicator(dotSize: 4)
+                    }
+                case .finished:
+                    if turn.isCancelled {
+                        cancelledLabel
+                    } else if turn.toolCalls.isEmpty {
+                        Text("没有收到回答")
+                            .foregroundStyle(.secondary)
+                    }
+                case .failed(let message):
+                    errorLabel(message)
                 }
-            }
-            // 已经出字、仍在输出时，在最后一段下方保留缩小的圆点，表明回答还没结束。
-            if turn.state == .streaming {
-                ThinkingIndicator(dotSize: 4)
-            }
-            if case .failed(let message) = turn.state {
-                errorLabel(message)
+            } else {
+                let blocks = MarkdownParser.blocks(from: visibleAnswer)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                        MarkdownBlockView(block: block, onCopyCode: onCopyCode)
+                            .padding(.top, index == 0 ? 0 : Self.spacing(between: blocks[index - 1], and: block))
+                    }
+                }
+                if isStreaming {
+                    ThinkingIndicator(dotSize: 4)
+                }
+                if turn.isCancelled {
+                    cancelledLabel
+                }
+                if case .failed(let message) = turn.state {
+                    errorLabel(message)
+                }
             }
         }
     }
 
+    private func compactionRow(_ compaction: QuickAISession.CompactionNotice) -> some View {
+        let before = LauncherViewModel.formatTokenCount(compaction.tokensBefore)
+        let after = LauncherViewModel.formatTokenCount(compaction.tokensAfter)
+        return HStack(spacing: 5) {
+            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                .font(.system(size: 10))
+            Text("已自动压缩上下文：\(before) → \(after)")
+                .font(.system(size: 11))
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.05), in: Capsule())
+    }
+
+    private var cancelledLabel: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "stop.circle")
+                .font(.system(size: 11))
+            Text("已中断本轮执行")
+                .font(.system(size: 12))
+        }
+        .foregroundStyle(.secondary)
+    }
 
     /// 回答中相邻两块的间距：同一列表的条目靠紧，标题与上文拉开、与下文靠近，其余为段落间距。
     private static func spacing(between previous: MarkdownBlock, and block: MarkdownBlock) -> CGFloat {
@@ -223,8 +318,6 @@ struct QuickAIAnswerView<Input: View>: View {
         .padding(.leading, 16)
         .padding(.trailing, 10)
         .frame(height: 36)
-        // 不铺固定底色：玻璃会随背后的明暗自己调整，固定的底色在亮背景上发灰、在暗背景上又亮得刺眼，
-        // 还会盖住经过的内容。只加一圈细边，纯白背景上也看得清胶囊的边界。
         .overlay {
             Capsule()
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
@@ -235,11 +328,15 @@ struct QuickAIAnswerView<Input: View>: View {
         .padding(.bottom, 14)
     }
 
-    /// 追问框右端只放此刻最有用的一个提示：刚复制过时为「已复制」（写追问时让位给追问），输出期间为中断，
-    /// 否则为回车的作用，与面板的 Enter 处理一致：输入框有文字时追问，失败或无内容时重试，否则复制并关闭。
+    /// 追问框右端只放此刻最有用的一个提示。
     private var hint: some View {
         Group {
-            if session.isAnswerCopied, returnAction != .followUp {
+            if session.pendingApproval != nil {
+                shortcutHint("⌘↩", "允许")
+            } else if session.isCompacting {
+                Text("正在压缩…")
+                    .foregroundStyle(.secondary)
+            } else if session.isAnswerCopied, returnAction != .followUp {
                 Label("已复制", systemImage: "checkmark")
                     .foregroundStyle(.secondary)
             } else {
@@ -251,8 +348,11 @@ struct QuickAIAnswerView<Input: View>: View {
                 case .retry:
                     shortcutHint("↩", "重试")
                 case .none:
-                    // 回车只在输出期间不响应，此时最需要知道的是怎样中断。
-                    shortcutHint("esc", "中断并关闭")
+                    if session.mode == .agent {
+                        shortcutHint("esc", "中断本轮")
+                    } else {
+                        shortcutHint("esc", "中断并关闭")
+                    }
                 }
             }
         }
@@ -260,7 +360,6 @@ struct QuickAIAnswerView<Input: View>: View {
         .animation(.easeOut(duration: 0.2), value: session.isAnswerCopied)
     }
 
-    /// 键帽底色比胶囊的淡底深一些，叠在上面仍看得清。
     private func shortcutHint(_ key: String, _ title: LocalizedStringKey) -> some View {
         HStack(spacing: 4) {
             Text(key)
@@ -275,9 +374,416 @@ struct QuickAIAnswerView<Input: View>: View {
     }
 }
 
+// MARK: - Agent 思考折叠条
+
+/// Agent 流式思考过程的可折叠轻条：默认单行，点击展开限高预览；正文开始输出或轮次结束后自动收起。
+private struct AgentReasoningBlock: View {
+    let text: String
+    let isStreaming: Bool
+    let hasStartedAnswer: Bool
+
+    @State private var isExpanded = false
+
+    private var isThinkingActive: Bool {
+        isStreaming && !hasStartedAnswer
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if isThinkingActive {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else {
+                        Image(systemName: "brain")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(isThinkingActive ? "正在思考…" : "思考过程")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                ScrollView {
+                    Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 110)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+        .onChange(of: hasStartedAnswer) { _, started in
+            if started { isExpanded = false }
+        }
+        .onChange(of: isStreaming) { _, streaming in
+            if !streaming { isExpanded = false }
+        }
+    }
+}
+
+// MARK: - Agent 工具调用进度与自动折叠汇总
+
+/// Agent 工具执行进度区：执行中实时显示紧凑步骤列表；轮次结束且工具数 ≥ 2 时自动收拢为单行汇总，点击可展开明细。
+private struct AgentToolCallsBlock: View {
+    let toolCalls: [QuickAISession.ToolCall]
+    let isTurnStreaming: Bool
+    let totalDurationMs: Int
+
+    @State private var isListExpanded = false
+    @State private var expandedCallIDs: Set<String> = []
+
+    private var shouldCollapseToSummary: Bool {
+        !isTurnStreaming && toolCalls.count >= 2 && !isListExpanded
+    }
+
+    private var issueCount: Int {
+        toolCalls.filter { $0.status == .error || $0.status == .denied || $0.status == .timeout }.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if shouldCollapseToSummary {
+                summaryButton
+            } else {
+                if !isTurnStreaming && toolCalls.count >= 2 {
+                    summaryButton
+                }
+                ForEach(toolCalls) { tool in
+                    toolRow(tool)
+                }
+            }
+        }
+        .onChange(of: isTurnStreaming) { _, streaming in
+            // 轮次结束且多工具调用时自动折叠，把紧凑面板高度留给最终正文。
+            if !streaming && toolCalls.count >= 2 {
+                isListExpanded = false
+            }
+        }
+    }
+
+    private var summaryButton: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.16)) {
+                isListExpanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: issueCount > 0 ? "exclamationmark.triangle.fill" : "wrench.and.screwdriver")
+                    .font(.system(size: 11))
+                    .foregroundStyle(issueCount > 0 ? .orange : .secondary)
+                Text("已调用 \(toolCalls.count) 个工具")
+                    .font(.system(size: 12, weight: .medium))
+                if totalDurationMs > 0 {
+                    Text(verbatim: "· \(Self.formatDuration(totalDurationMs))")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                if issueCount > 0 {
+                    Text("(\(issueCount) 项异常)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.orange)
+                }
+                Image(systemName: isListExpanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toolRow(_ tool: QuickAISession.ToolCall) -> some View {
+        let hasDetails = !tool.argumentsJSON.isEmpty || !tool.preview.isEmpty || tool.artifactPath != nil
+        let isExpanded = expandedCallIDs.contains(tool.callID)
+
+        return VStack(alignment: .leading, spacing: 5) {
+            Button {
+                guard hasDetails else { return }
+                withAnimation(.easeOut(duration: 0.15)) {
+                    if isExpanded {
+                        expandedCallIDs.remove(tool.callID)
+                    } else {
+                        expandedCallIDs.insert(tool.callID)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    statusIcon(for: tool.status)
+                        .frame(width: 14, height: 14)
+
+                    Text(tool.toolName)
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if let subtitle = Self.inlineSubtitle(for: tool), !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if let durationMs = tool.durationMs {
+                        Text(Self.formatDuration(durationMs))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                    } else if tool.status == .waitingApproval {
+                        Text("待确认")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.orange)
+                    }
+
+                    if hasDetails {
+                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !tool.argumentsJSON.isEmpty && tool.argumentsJSON != "{}" {
+                        Text(tool.argumentsJSON)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if !tool.preview.isEmpty {
+                        Text(tool.preview)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(tool.status == .error ? .red : .primary.opacity(0.8))
+                            .lineLimit(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if let artifactPath = tool.artifactPath, !artifactPath.isEmpty {
+                        Text("输出文件：\(artifactPath)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusIcon(for status: QuickAISession.ToolCall.Status) -> some View {
+        switch status {
+        case .running:
+            ProgressView()
+                .controlSize(.mini)
+        case .waitingApproval:
+            Image(systemName: "exclamationmark.shield.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
+        case .ok:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.green)
+        case .error:
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.red)
+        case .denied:
+            Image(systemName: "nosign")
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
+        case .timeout:
+            Image(systemName: "clock.badge.exclamationmark")
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
+        case .cancelled:
+            Image(systemName: "stop.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private static func inlineSubtitle(for tool: QuickAISession.ToolCall) -> String? {
+        if let label = tool.subagentLabel, !label.isEmpty {
+            if let steps = tool.subagentSteps {
+                return String(localized: "\(label)（\(steps) 步）")
+            }
+            return label
+        }
+        return tool.argumentsSummary.isEmpty ? nil : tool.argumentsSummary
+    }
+
+    private static func formatDuration(_ ms: Int) -> String {
+        if ms >= 1000 {
+            return String(format: "%.1fs", Double(ms) / 1000.0)
+        }
+        return "\(ms)ms"
+    }
+}
+
+// MARK: - 底部停靠人工审批卡片
+
+/// 固定停靠在追问框上方的紧凑人工审批条：展示工具名、倒计时、审批原因、参数预览与允许/拒绝按钮。
+private struct AgentApprovalCard: View {
+    let pending: QuickAISession.PendingApproval
+    let onApprove: () -> Void
+    let onDeny: () -> Void
+
+    @State private var showFullArguments = false
+
+    private var request: AgentApprovalRequest { pending.request }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.orange)
+                Text("需要确认：\(request.toolName)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let elapsed = Int(context.date.timeIntervalSince(pending.receivedAt))
+                    let remaining = max(request.timeoutSeconds - elapsed, 0)
+                    Text(remaining > 0 ? "剩余 \(remaining)s" : "即将超时")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(remaining <= 30 ? .orange : .secondary)
+                }
+            }
+
+            let detailReason = (request.reviewerReason?.isEmpty == false ? request.reviewerReason : nil)
+                ?? request.reason
+            if !detailReason.isEmpty {
+                Text(detailReason)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !request.argumentsSummary.isEmpty || (showFullArguments && !request.argumentsJSON.isEmpty) {
+                if showFullArguments {
+                    ScrollView {
+                        Text(request.argumentsJSON)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.primary.opacity(0.85))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 84)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                } else {
+                    Text(request.argumentsSummary)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
+
+            HStack(spacing: 8) {
+                if !request.argumentsJSON.isEmpty && request.argumentsJSON != "{}" {
+                    Button(showFullArguments ? "收起参数" : "查看参数") {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            showFullArguments.toggle()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if pending.isSubmitting {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Button {
+                    onDeny()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("拒绝")
+                        Text(verbatim: "⌘⌫")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(pending.isSubmitting)
+
+                Button {
+                    onApprove()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("允许")
+                        Text(verbatim: "⌘↩")
+                            .font(.system(size: 10, weight: .medium))
+                            .opacity(0.85)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(pending.isSubmitting)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+        }
+    }
+}
+
 /// 等待回答时三个依次起伏的小圆点（已经出字、仍在输出时用缩小的一组）；开启「减弱动态效果」时只明暗变化、不跳动。
 private struct ThinkingIndicator: View {
-    /// 一次起伏的周期（秒）。
     private static let period: Double = 1.2
 
     var dotSize: CGFloat = 6
@@ -289,7 +795,6 @@ private struct ThinkingIndicator: View {
             let time = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { index in
-                    // 每个圆点比前一个晚六分之一周期，只在正弦的上半周起伏，其余时间停在原处。
                     let lift = max(0, sin(time * 2 * Double.pi / Self.period - Double(index) * Double.pi / 3))
                     Circle()
                         .frame(width: dotSize, height: dotSize)

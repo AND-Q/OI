@@ -29,9 +29,54 @@ enum LauncherRow: Hashable, Sendable {
     case result(SearchResult)
 }
 
-/// 一段 Quick AI 对话：按轮次往下排列的提问与流式到达的回答，显示在结果列表的位置。
-/// 至少有一轮，只有最后一轮可能仍在输出。
+/// 一段 Quick AI 对话（Chat 直连或 Agent 云端）：按轮次往下排列的提问与流式到达的回答，显示在结果列表的位置。
 struct QuickAISession: Equatable, Sendable {
+    /// Agent 模式下的一次工具调用状态，用于紧凑进度条与折叠明细。
+    struct ToolCall: Equatable, Sendable, Identifiable {
+        enum Status: Equatable, Sendable {
+            case running
+            case waitingApproval
+            case ok
+            case error
+            case denied
+            case timeout
+            case cancelled
+        }
+
+        let callID: String
+        let toolName: String
+        var argumentsSummary: String
+        var argumentsJSON: String
+        var status: Status
+        var durationMs: Int?
+        var preview: String = ""
+        var artifactPath: String?
+        var subagentLabel: String?
+        var subagentSteps: Int?
+        var approvalDecision: String?
+
+        var id: String { callID }
+
+        var isActive: Bool {
+            status == .running || status == .waitingApproval
+        }
+    }
+
+    /// 轮次中的上下文压缩提示。
+    struct CompactionNotice: Equatable, Sendable {
+        let status: String
+        let tokensBefore: Int
+        let tokensAfter: Int
+        let reason: String
+    }
+
+    /// 等待用户确认的工具审批请求及到达时间（用于倒计时展示）。
+    struct PendingApproval: Equatable, Sendable {
+        let request: AgentApprovalRequest
+        let receivedAt: Date
+        var isSubmitting = false
+    }
+
     /// 一轮提问与回答。
     struct Turn: Equatable, Sendable {
         enum State: Equatable, Sendable {
@@ -43,20 +88,63 @@ struct QuickAISession: Equatable, Sendable {
         let question: String
         var answer = ""
         var state: State = .streaming
+        /// Agent 模式下的流式思考片段（来自 `reasoning_delta`）。
+        var reasoning = ""
+        /// Agent 模式下的工具调用记录。
+        var toolCalls: [ToolCall] = []
+        /// 本轮触发的上下文压缩事件。
+        var compaction: CompactionNotice?
+        /// 是否由用户主动取消中断。
+        var isCancelled = false
 
         /// 显示、复制与发给模型的回答，不含 `<think>` 推理内容。
         var visibleAnswer: String { MarkdownParser.removingThinking(from: answer) }
+
+        /// 本轮所有已完成工具的累计耗时（毫秒）。
+        var totalToolDurationMs: Int {
+            toolCalls.compactMap(\.durationMs).reduce(0, +)
+        }
     }
 
     private(set) var turns: [Turn]
-    /// 这段对话使用的模型（开始对话时设置中填写的模型名），显示在标题栏；未填写时为空。
-    let modelName: String
+    /// 所属模式：Chat 直连大模型，或 Agent 云端 OIMate。
+    let mode: QuickAIMode
+    /// 这段对话使用的模型（Chat 为设置中的模型名，Agent 为云端返回的模型名）；未知时为空。
+    var modelName: String
+    /// Agent 模式绑定的云端 `session_id`；Chat 模式为 nil。
+    var remoteSessionID: String?
     /// `Cmd+C` 复制后在追问框右端给出反馈；显示一会儿后、回答继续增长或开始新的一轮时复位。
     var isAnswerCopied = false
+    /// Agent 模式当前挂起等待人工审批的请求。
+    var pendingApproval: PendingApproval?
+    /// 会话级轻提示（如自动重建会话、手动压缩结果、审批超时提示）。
+    var notice: String?
+    /// 正在手动执行上下文压缩。
+    var isCompacting = false
 
-    init(question: String, modelName: String = "") {
+    init(
+        question: String,
+        modelName: String = "",
+        mode: QuickAIMode = .chat,
+        remoteSessionID: String? = nil
+    ) {
         turns = [Turn(question: question)]
+        self.mode = mode
         self.modelName = modelName
+        self.remoteSessionID = remoteSessionID
+    }
+
+    /// 从云端会话详情恢复 Agent 历史轮次。
+    init(
+        mode: QuickAIMode,
+        modelName: String,
+        remoteSessionID: String?,
+        turns: [Turn]
+    ) {
+        self.mode = mode
+        self.modelName = modelName
+        self.remoteSessionID = remoteSessionID
+        self.turns = turns
     }
 
     /// 最后一轮：流式增量写入这一轮，重试也只重来这一轮。
@@ -65,18 +153,129 @@ struct QuickAISession: Equatable, Sendable {
         set { turns[turns.count - 1] = newValue }
     }
 
-    var isStreaming: Bool { lastTurn.state == .streaming }
+    var isStreaming: Bool {
+        guard let last = turns.last else { return false }
+        return last.state == .streaming
+    }
 
     /// 追问：在末尾开始新的一轮。
     mutating func append(question: String) {
         turns.append(Turn(question: question))
         isAnswerCopied = false
+        notice = nil
     }
 
-    /// 重试：清空最后一轮的回答，以同一个问题重新输出。
+    /// 在当前轮次之前补齐从云端拉取的历史轮次（从胶囊态续聊时使用）。
+    mutating func prependHistoryTurns(_ historyTurns: [Turn]) {
+        guard !historyTurns.isEmpty else { return }
+        turns.insert(contentsOf: historyTurns, at: 0)
+    }
+
+    /// 重试：清空最后一轮的回答与工具进度，以同一个问题重新输出。
     mutating func restartLastTurn() {
+        guard !turns.isEmpty else { return }
         lastTurn = Turn(question: lastTurn.question)
         isAnswerCopied = false
+        pendingApproval = nil
+        notice = nil
+    }
+
+    /// 记录一次新的工具开始执行（或更新已有 callID）。
+    mutating func recordToolStart(
+        callID: String,
+        toolName: String,
+        argumentsSummary: String,
+        argumentsJSON: String
+    ) {
+        guard !turns.isEmpty else { return }
+        if let index = turns[turns.count - 1].toolCalls.firstIndex(where: { $0.callID == callID }) {
+            turns[turns.count - 1].toolCalls[index].argumentsSummary = argumentsSummary
+            turns[turns.count - 1].toolCalls[index].argumentsJSON = argumentsJSON
+            turns[turns.count - 1].toolCalls[index].status = .running
+        } else {
+            turns[turns.count - 1].toolCalls.append(
+                ToolCall(
+                    callID: callID,
+                    toolName: toolName,
+                    argumentsSummary: argumentsSummary,
+                    argumentsJSON: argumentsJSON,
+                    status: .running
+                )
+            )
+        }
+    }
+
+    /// 标记指定工具进入等待人工审批状态。
+    mutating func markToolWaitingApproval(callID: String) {
+        guard !turns.isEmpty,
+              let index = turns[turns.count - 1].toolCalls.firstIndex(where: { $0.callID == callID }) else { return }
+        turns[turns.count - 1].toolCalls[index].status = .waitingApproval
+    }
+
+    /// 记录工具审批结论。
+    mutating func recordToolApproval(_ event: AgentToolApprovalEvent) {
+        guard !turns.isEmpty else { return }
+        if let index = turns[turns.count - 1].toolCalls.firstIndex(where: { $0.callID == event.callID }) {
+            turns[turns.count - 1].toolCalls[index].approvalDecision = event.decision
+            if event.decision == "ask_denied" || event.decision == "deny" {
+                turns[turns.count - 1].toolCalls[index].status = .denied
+            } else if turns[turns.count - 1].toolCalls[index].status == .waitingApproval {
+                turns[turns.count - 1].toolCalls[index].status = .running
+            }
+        }
+        if pendingApproval?.request.callID == event.callID {
+            pendingApproval = nil
+        }
+    }
+
+    /// 记录工具执行完成。
+    mutating func recordToolFinish(_ event: AgentToolFinishEvent) {
+        guard !turns.isEmpty else { return }
+        let mappedStatus: ToolCall.Status = switch event.status {
+        case "ok": .ok
+        case "denied": .denied
+        case "timeout": .timeout
+        case "cancelled": .cancelled
+        default: event.isError ? .error : .ok
+        }
+        if let index = turns[turns.count - 1].toolCalls.firstIndex(where: { $0.callID == event.callID }) {
+            turns[turns.count - 1].toolCalls[index].status = mappedStatus
+            turns[turns.count - 1].toolCalls[index].durationMs = event.durationMs
+            turns[turns.count - 1].toolCalls[index].preview = event.preview
+            turns[turns.count - 1].toolCalls[index].artifactPath = event.artifactPath
+            turns[turns.count - 1].toolCalls[index].subagentLabel = event.subagentLabel
+            turns[turns.count - 1].toolCalls[index].subagentSteps = event.subagentSteps
+        } else {
+            turns[turns.count - 1].toolCalls.append(
+                ToolCall(
+                    callID: event.callID,
+                    toolName: event.toolName,
+                    argumentsSummary: "",
+                    argumentsJSON: "",
+                    status: mappedStatus,
+                    durationMs: event.durationMs,
+                    preview: event.preview,
+                    artifactPath: event.artifactPath,
+                    subagentLabel: event.subagentLabel,
+                    subagentSteps: event.subagentSteps
+                )
+            )
+        }
+        if pendingApproval?.request.callID == event.callID {
+            pendingApproval = nil
+        }
+    }
+
+    /// 主动取消当前轮次时收尾进行中的工具与审批状态。
+    mutating func markLastTurnCancelled() {
+        guard !turns.isEmpty else { return }
+        pendingApproval = nil
+        for index in turns[turns.count - 1].toolCalls.indices
+        where turns[turns.count - 1].toolCalls[index].isActive {
+            turns[turns.count - 1].toolCalls[index].status = .cancelled
+        }
+        turns[turns.count - 1].isCancelled = true
+        turns[turns.count - 1].state = .finished
     }
 
     /// 最后一轮之前、随最后一轮的提问发给模型的问答：只含有可见回答的轮次（输出到一半失败的部分回答也算），
@@ -101,13 +300,15 @@ struct QuickAISession: Equatable, Sendable {
         case retry
     }
 
-    /// 输出期间不响应；输入框有文字（`hasDraft`）时追问；最后一轮失败（含输出到一半失败）或没有可复制的内容时
-    /// 重试这一轮；否则复制并关闭。
+    /// 输出期间、压缩期间或等待人工审批时不响应裸回车（审批必须经 ⌘↩ 或按钮防误触）；
+    /// 输入框有文字（`hasDraft`）时追问；最后一轮失败或没有可复制的内容时重试这一轮；否则复制并关闭。
     func returnAction(hasDraft: Bool) -> ReturnAction {
-        if isStreaming { return .none }
+        if pendingApproval != nil || isStreaming || isCompacting { return .none }
         if hasDraft { return .followUp }
-        if case .failed = lastTurn.state { return .retry }
-        return lastTurn.visibleAnswer.isEmpty ? .retry : .copyAndClose
+        guard let last = turns.last else { return .none }
+        if case .failed = last.state { return .retry }
+        if last.isCancelled { return last.visibleAnswer.isEmpty ? .retry : .copyAndClose }
+        return last.visibleAnswer.isEmpty ? .retry : .copyAndClose
     }
 }
 
