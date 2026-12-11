@@ -85,7 +85,6 @@ This file provides guidance to agents when working with code in this repository.
 ## 1. 项目重要约定
 
 - **程序界面运行与测试协作**
-  - 重要！！：本项目不需要进行测试，你修改完成后我会拉取到本地使用xcode来进行测试。你只需要把所有文件写好即可。
   - 当需要进行程序界面（GUI）交互测试时，智能体应先告知用户在 Xcode 中将程序运行起来；用户运行起来后，由智能体来进行相关的界面与功能测试。
 
 ## 2. 常用构建与测试命令
@@ -110,7 +109,7 @@ This file provides guidance to agents when working with code in this repository.
 ## 3. 架构定位与分层设计
 
 本项目是一个原生 macOS 菜单栏工具（`LSUIElement: true`，Accessory 模式常驻系统菜单栏，无 Dock 图标），包含两大功能：
-- **启动器**：全局快捷键 `⌥Space` 呼出，搜索应用与文件，快速查询（计算、本机 IP），网址与路径直达，`⌘↩` 网页搜索，`Tab` 切到 Quick AI 问答；
+- **启动器**：全局快捷键 `⌥Space` 呼出，搜索应用与文件，快速查询（计算、本机 IP），网址与路径直达，`⌘↩` 网页搜索，`Tab` 按「搜索 → Quick AI Chat → Quick AI Agent → 搜索」循环切换（Chat 直连大模型，Agent 连接云端 OIMate 服务，支持工具进度、人工审批与云端会话持久化）；
 - **划词翻译**：触控板用力点按翻译单词，`⌥D` 翻译选中文字或剪贴板，`⌥S` 截图翻译，译文在原文旁的气泡中流式显示。
 
 采用**单 App Target + 明确分层 + Composition Root**的整洁架构模式。
@@ -131,21 +130,21 @@ App -> UI -> Features / Application / Domain
   - [App/AppDependencies.swift](App/AppDependencies.swift) 中的 `AppDependencies.live(configuration:)` 是项目中**唯一**实例化具体基础设施适配器的入口。划词翻译与检查更新的依赖分别打包为 `TranslatorDependencies`、`UpdateDependencies`，测试注入依赖图时可省略。
   - [App/AppCoordinator.swift](App/AppCoordinator.swift) 协调应用生命周期、菜单栏、三个全局快捷键（呼出、翻译、截图翻译）、设置窗口与检查更新。
   - Feature 绝不直接创建具体基础设施。
-- [Domain/](Domain/)：业务核心实体（[Domain/Models/](Domain/Models/)）：`AppDescriptor`（应用）、`FileDescriptor`（文件与文件夹）、`SearchResult`（启动器的一行结果：应用、文件、快速查询或网址）、`QuickQueryResult`、`TranslationLanguage`、`WebSearchEngine`、`AppVersion`。严格限制为 Foundation-only 并符合 `Sendable` 协议，严禁引入 AppKit、SwiftUI、Carbon 等平台或表现层依赖；结果行的副标题、图标等展示内容放在 Features 层（`SearchResultPresentation`）。
+- [Domain/](Domain/)：业务核心实体（[Domain/Models/](Domain/Models/)）：`AppDescriptor`（应用）、`FileDescriptor`（文件与文件夹）、`SearchResult`（启动器的一行结果：应用、文件、快速查询或网址）、`QuickQueryResult`、`TranslationLanguage`、`WebSearchEngine`、`AppVersion`、`QuickAIMode`（`Chat` / `Agent` 模式与 `AgentApprovalPreference`）、`AgentModels`（OIMate 健康检查、会话摘要/详情、11 种 SSE 事件、审批与压缩模型）。严格限制为 Foundation-only 并符合 `Sendable` 协议，严禁引入 AppKit、SwiftUI、Carbon 等平台或表现层依赖；结果行的副标题、图标等展示内容放在 Features 层（`SearchResultPresentation`）。
 - [Application/](Application/)：业务流程契约与纯业务逻辑。
   - [Application/Ports/](Application/Ports/)：定义外部依赖协议契约，每个端口一个文件：
     - 启动器：`AppCatalog`、`ApplicationLaunching`、`AppUsageStoring`、`FileSearching`、`FileOpening`（打开、在 Finder 中显示、在终端打开、用其他 App 打开、按路径取条目）、`URLOpening`、`GlobalShortcutHandling`、`LocalIPAddressProviding`（本机 IP）；
-    - Quick AI 与划词翻译：`AIAnswering`、`AIModelListing`（设置面板的「获取模型」「测试连接」）、`APIKeyStoring`、`TextCapturing`、`WordSelecting`、`ForceTouchMonitoring`、`LanguageDetecting`、`ScreenTextRecognizing`、`TextSpeaking`、`TranslatorEnvironmentHandling`（辅助功能与屏幕录制权限）；
+    - Quick AI 与划词翻译：`AIAnswering`、`AIModelListing`（设置面板的「获取模型」「测试连接」）、`AgentServicing`（OIMate 云端 Agent 通信契约）、`APIKeyStoring`、`TextCapturing`、`WordSelecting`、`ForceTouchMonitoring`、`LanguageDetecting`、`ScreenTextRecognizing`、`TextSpeaking`、`TranslatorEnvironmentHandling`（辅助功能与屏幕录制权限）；
     - 通用：`AppSettingsStoring`（`AppSettings` 设置模型也定义在这里）、`LoginItemControlling`、`AppLanguageControlling`（界面语言）、`UserNotifying`、`LatestReleaseFetching`。
     - 部分端口文件同时提供内存实现（`MemoryAppUsageStore`、`MemoryAppSettingsStore`、`MemoryAPIKeyStore`、`MemoryUserNotifier`、`MemoryTranslatorEnvironment`、`MemoryLocalIPAddressProvider`、`MemoryAppLanguageController`），用作默认值与测试替身。
-  - [Application/UseCases/](Application/UseCases/)：用例流程：`DiscoverApplications`、`LaunchApplication`、`SearchFiles`（含文件结果的二次排序 `FileResultRanker`）、`OpenFile`、`OpenURL`、`AskQuickAI`、`TranslateText`、`ListAIModels`、`CheckForUpdates`；[Application/UseCases/AIStreaming.swift](Application/UseCases/AIStreaming.swift) 是 Quick AI 与翻译共用的流式请求（两者的接口地址、模型与 API Key 各自填写）。
+  - [Application/UseCases/](Application/UseCases/)：用例流程：`DiscoverApplications`、`LaunchApplication`、`SearchFiles`（含文件结果的二次排序 `FileResultRanker`）、`OpenFile`、`OpenURL`、`AskQuickAI`、`TranslateText`、`ListAIModels`、`AgentUseCases`（`CheckAgentHealth`、`ManageAgentSession`）、`CheckForUpdates`；[Application/UseCases/AIStreaming.swift](Application/UseCases/AIStreaming.swift) 是 Quick AI Chat 与翻译共用的流式请求（两者的接口地址、模型与 API Key 各自填写）。
   - [Application/Search/](Application/Search/)：自建纯内存搜索引擎，包含分级匹配索引（[Application/Search/ApplicationSearchIndex.swift](Application/Search/ApplicationSearchIndex.swift)）、搜索文档模型（[Application/Search/ApplicationSearchDocument.swift](Application/Search/ApplicationSearchDocument.swift)）与文本分词/拼音/首字母归一化处理（`SearchTextNormalizer`）。
   - [Application/Errors/](Application/Errors/)：稳定的跨层错误模型（[Application/Errors/ApplicationError.swift](Application/Errors/ApplicationError.swift)），屏蔽平台底层异常细节。
 - [Infrastructure/](Infrastructure/)：系统能力具体实现。
   - [Infrastructure/AppCatalog/](Infrastructure/AppCatalog/)：文件系统应用遍历（[Infrastructure/AppCatalog/FileSystemAppCatalog.swift](Infrastructure/AppCatalog/FileSystemAppCatalog.swift)）与应用目录变动监听（[Infrastructure/AppCatalog/AppDirectoryWatcher.swift](Infrastructure/AppCatalog/AppDirectoryWatcher.swift)）。
   - [Infrastructure/FileSearch/](Infrastructure/FileSearch/)：基于系统 Spotlight 索引（`MDQuery`）的文件搜索（[Infrastructure/FileSearch/SpotlightFileSearcher.swift](Infrastructure/FileSearch/SpotlightFileSearcher.swift)）。
   - [Infrastructure/Launch/](Infrastructure/Launch/)：基于 `NSWorkspace` 的应用启动、文件与网址打开（`WorkspaceApplicationLauncher`、`WorkspaceFileOpener`、`WorkspaceURLOpener`）。
-  - [Infrastructure/AI/](Infrastructure/AI/)：OpenAI 兼容接口的流式客户端（`OpenAICompatibleAIClient`，也负责读取模型列表）与钥匙串中的 API Key 存储（`KeychainAPIKeyStore`，Quick AI 与翻译各存一份）。
+  - [Infrastructure/AI/](Infrastructure/AI/)：OpenAI 兼容接口的流式客户端（`OpenAICompatibleAIClient`，也负责读取模型列表）、OIMate 云端 Agent HTTP + SSE 客户端（`OIMateClient`）与钥匙串中的 API Key/Token 存储（`KeychainAPIKeyStore`，Quick AI Chat、划词翻译与 OIMate Agent 各存独立账户）。
   - [Infrastructure/Translator/](Infrastructure/Translator/)：辅助功能取词（`AccessibilityTextCapturer`，读不到选区时模拟 `⌘C`）、取不到时模拟双击选词（`DoubleClickWordSelector`）、触控板用力点按监听（`GlobalForceTouchMonitor`）、语种识别（`NaturalLanguageDetector`）、截图识字（`VisionScreenTextRecognizer`，ScreenCaptureKit + Vision）、发音朗读（`SystemTextSpeaker`，`AVSpeechSynthesizer`）、权限状态与授权流程（`SystemTranslatorEnvironment`）。
   - [Infrastructure/Shortcut/](Infrastructure/Shortcut/)：基于 Carbon API 的全局热键注册，每个快捷键一个实例，按热键 ID 区分。
   - [Infrastructure/Settings/](Infrastructure/Settings/)：基于 `UserDefaults` 的设置存储，以及经本应用 `AppleLanguages` 偏好指定的界面语言（`UserDefaultsAppLanguageController`）。
