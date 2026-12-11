@@ -155,6 +155,7 @@
 		A100000100000080 /* AgentUseCases.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000100000080 /* AgentUseCases.swift */; };
 		A100000100000081 /* OIMateClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000100000081 /* OIMateClient.swift */; };
 		B100000100000028 /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000100000029 /* LocalizationTests.swift */; };
+		B100000100000029 /* OIMateAgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000010000002A /* OIMateAgentTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -319,6 +320,7 @@
 		A200000100000080 /* AgentUseCases.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUseCases.swift; sourceTree = "<group>"; };
 		A200000100000081 /* OIMateClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OIMateClient.swift; sourceTree = "<group>"; };
 		B200000100000029 /* LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationTests.swift; sourceTree = "<group>"; };
+		B20000010000002A /* OIMateAgentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OIMateAgentTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -456,6 +458,7 @@
 				B200000100000027 /* TranslatorSettingsTests.swift */,
 				B200000100000028 /* AIEndpointCheckTests.swift */,
 				B200000100000029 /* LocalizationTests.swift */,
+				B20000010000002A /* OIMateAgentTests.swift */,
 			);
 			path = OITests;
 			sourceTree = "<group>";
@@ -1029,6 +1032,7 @@
 				B100000100000026 /* TranslatorSettingsTests.swift in Sources */,
 				B100000100000027 /* AIEndpointCheckTests.swift in Sources */,
 				B100000100000028 /* LocalizationTests.swift in Sources */,
+				B100000100000029 /* OIMateAgentTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
