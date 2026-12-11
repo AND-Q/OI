@@ -9,5 +9,11 @@ enum ApplicationError: Error, Equatable, Sendable {
     case urlOpenFailed(reason: String)
     case aiNotConfigured
     case aiRequestFailed(reason: String)
+    case agentNotConfigured
+    case agentUnauthorized
+    case agentSessionNotFound
+    case agentSessionBusy(reason: String)
+    case agentApprovalExpired(reason: String)
+    case agentRequestFailed(reason: String)
     case updateCheckFailed(reason: String)
 }

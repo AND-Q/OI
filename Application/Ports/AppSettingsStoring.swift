@@ -83,6 +83,16 @@ struct AppSettings: Sendable, Equatable {
     var translationReasoningEffort: String = ""
     /// `⌘↩` 网页搜索使用的搜索引擎。
     var webSearchEngine: WebSearchEngine = .bing
+    /// Quick AI 上次选中的模式（Chat 或 Agent）。
+    var quickAIMode: QuickAIMode = .chat
+    /// OIMate 云端 Agent 服务地址（如 `https://agent.example.com`）。API Token 存于独立钥匙串账户。
+    var agentBaseURL: String = ""
+    /// OIMate Agent 工具审批模式偏好。
+    var agentApprovalPreference: AgentApprovalPreference = .serverDefault
+    /// 上一次使用的云端 Agent 会话 ID，绑定 `agentLastSessionBaseURL` 以便跨重启复用意图与 Prefix Cache。
+    var agentLastSessionID: String = ""
+    /// 与 `agentLastSessionID` 对应的归一化服务地址；服务地址变更时旧会话自动失效。
+    var agentLastSessionBaseURL: String = ""
 }
 
 /// 应用级设置的持久化端口。设置值极小且只在主线程读写，端口按同步设计。

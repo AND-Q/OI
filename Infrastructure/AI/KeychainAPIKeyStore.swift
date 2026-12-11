@@ -9,6 +9,7 @@ import Security
 final class KeychainAPIKeyStore: APIKeyStoring {
     nonisolated static let quickAIAccount = "quickAI.apiKey"
     nonisolated static let translatorAccount = "translator.apiKey"
+    nonisolated static let oimateAccount = "oimate.apiToken"
 
     private let service: String
     private let account: String

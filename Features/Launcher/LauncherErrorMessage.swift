@@ -27,6 +27,18 @@ enum LauncherErrorMessage {
             String(localized: "请先在「设置… → Quick AI」中填写接口地址与模型。")
         case .aiRequestFailed(let reason):
             String(localized: "回答失败：\(reason)")
+        case .agentNotConfigured:
+            String(localized: "请先在「设置… → Quick AI」中填写 OIMate 服务地址与 API Token。")
+        case .agentUnauthorized:
+            String(localized: "OIMate API Token 无效或没有权限，请检查「设置… → Quick AI」。")
+        case .agentSessionNotFound:
+            String(localized: "云端会话不存在或已被清理，请按 ⌘N 开启新对话。")
+        case .agentSessionBusy(let reason):
+            reason
+        case .agentApprovalExpired(let reason):
+            reason
+        case .agentRequestFailed(let reason):
+            String(localized: "Agent 请求失败：\(reason)")
         case .updateCheckFailed(let reason):
             String(localized: "检查更新失败：\(reason)")
         }

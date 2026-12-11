@@ -23,6 +23,11 @@ final class UserDefaultsAppSettingsStore: AppSettingsStoring {
     private static let translationModelKey = "settings.translator.model"
     private static let translationReasoningEffortKey = "settings.translator.reasoningEffort"
     private static let webSearchEngineKey = "settings.webSearchEngine"
+    private static let quickAIModeKey = "settings.quickAI.mode"
+    private static let agentBaseURLKey = "settings.agent.baseURL"
+    private static let agentApprovalPreferenceKey = "settings.agent.approvalPreference"
+    private static let agentLastSessionIDKey = "settings.agent.lastSessionID"
+    private static let agentLastSessionBaseURLKey = "settings.agent.lastSessionBaseURL"
 
     private let defaults: UserDefaults
     /// 首选语言（界面语言在前），决定没有保存过翻译语言时的默认组合。
@@ -75,7 +80,16 @@ final class UserDefaultsAppSettingsStore: AppSettingsStoring {
             translationReasoningEffort: defaults.string(forKey: Self.translationReasoningEffortKey)
                 ?? fallback.translationReasoningEffort,
             webSearchEngine: defaults.string(forKey: Self.webSearchEngineKey)
-                .flatMap(WebSearchEngine.init(rawValue:)) ?? fallback.webSearchEngine
+                .flatMap(WebSearchEngine.init(rawValue:)) ?? fallback.webSearchEngine,
+            quickAIMode: defaults.string(forKey: Self.quickAIModeKey)
+                .flatMap(QuickAIMode.init(rawValue:)) ?? fallback.quickAIMode,
+            agentBaseURL: defaults.string(forKey: Self.agentBaseURLKey) ?? fallback.agentBaseURL,
+            agentApprovalPreference: defaults.string(forKey: Self.agentApprovalPreferenceKey)
+                .flatMap(AgentApprovalPreference.init(rawValue:)) ?? fallback.agentApprovalPreference,
+            agentLastSessionID: defaults.string(forKey: Self.agentLastSessionIDKey)
+                ?? fallback.agentLastSessionID,
+            agentLastSessionBaseURL: defaults.string(forKey: Self.agentLastSessionBaseURLKey)
+                ?? fallback.agentLastSessionBaseURL
         )
     }
 
@@ -99,6 +113,11 @@ final class UserDefaultsAppSettingsStore: AppSettingsStoring {
         defaults.set(settings.translationModel, forKey: Self.translationModelKey)
         defaults.set(settings.translationReasoningEffort, forKey: Self.translationReasoningEffortKey)
         defaults.set(settings.webSearchEngine.rawValue, forKey: Self.webSearchEngineKey)
+        defaults.set(settings.quickAIMode.rawValue, forKey: Self.quickAIModeKey)
+        defaults.set(settings.agentBaseURL, forKey: Self.agentBaseURLKey)
+        defaults.set(settings.agentApprovalPreference.rawValue, forKey: Self.agentApprovalPreferenceKey)
+        defaults.set(settings.agentLastSessionID, forKey: Self.agentLastSessionIDKey)
+        defaults.set(settings.agentLastSessionBaseURL, forKey: Self.agentLastSessionBaseURLKey)
     }
 
     /// 快捷键两个键视为整体：仅保存其一时按未配置处理；外部写入的脏数据
