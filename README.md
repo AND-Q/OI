@@ -46,6 +46,10 @@
 
 ![Quick AI 多轮问答界面](docs/images/quick-ai.png)
 
+搭配云端 OIMate 服务切换到 Agent 模式后，可实时查看思考过程与工具调用进度，并支持人工审批、会话持久化与上下文压缩：
+
+![Quick AI Agent 模式（搭配 OIMate）](docs/images/quick-ai-agent.jpg)
+
 在任意应用中选中文字按 `⌥D`（或触控板用力点按单词），译文会在原文旁的气泡中流式显示，支持固定气泡、朗读原文与回车复制：
 
 ![划词翻译气泡](docs/images/translator-bubble.png)
@@ -98,6 +102,8 @@
 | `⌘K` | 快捷操作菜单 |
 | `Esc` | 输入框有内容时先清空，再按关闭面板 |
 
+Quick AI 中：`⌘N` 新对话，空输入时 `Enter` 复制最新回答并关闭；Agent 模式下，等待审批时 `⌘↩` 允许 / `⌘⌫` 拒绝，运行或等待审批期间按第一次 `Esc` 中断本轮（再按收起面板），输入 `/compact` 手动压缩上下文。
+
 翻译气泡中：`Enter` 复制译文并关闭，`⌘C` 复制，`⌘⇧S` 朗读原文，`Esc` 收起，`⌘W` 关闭。
 
 ## 搜索示例
@@ -118,7 +124,7 @@
 在「设置… → Quick AI」和「设置… → 划词翻译」中分别配置：
 
 - **Chat 模式与划词翻译**：接口地址填 OpenAI 兼容服务的地址，例如 `https://api.openai.com/v1`；本机 Ollama 填 `http://localhost:11434/v1`，API Key 留空即可。填好后可点「测试连接」或「获取模型」。
-- **Agent 模式（OIMate）**：填写云端 OIMate 服务地址与 Bearer Token，选择审批模式（跟随服务端 / 自动审批 / 手动确认），点「测试连接」校验 `/v1/health` 并查看云端模型与工具数量。
+- **Agent 模式（OIMate）**：OIMate 是配套自建的云端 Agent 服务（提供 `/v1/*` HTTP + SSE 网关）。填写服务地址与 API Token（Bearer Token），选择审批模式（跟随服务端 / 自动审批 / 手动确认），点「测试连接」校验 `/v1/health` 并查看云端模型与工具数量。
 - 翻译建议选用响应快、不带思考的模型，或把思考强度设为 `low`。
 
 ## 权限与隐私
@@ -128,12 +134,12 @@
 | 桌面、文稿、下载文件夹 | 文件搜索 | 首次启动；关闭文件搜索后不再请求 |
 | 辅助功能 | 读取选中的文字与光标下的单词 | 在「设置… → 取词环境」中开启 |
 | 屏幕录制 | 截图翻译 | 第一次按 `⌥S` 时 |
-| 通知 | 打开应用或文件失败时说明原因 | 第一次需要时 |
+| 通知 | 打开应用或文件失败时说明原因；Agent 在后台等待审批时提醒确认 | 第一次需要时 |
 
 - 应用搜索、文件搜索与快速查询都在本地完成，不记录搜索词，也不记录文件打开历史；只保存应用的启动次数与最近使用时间用于排序，可在设置中关闭。
-- 只有 Quick AI 提问和翻译时，问题或原文会发送到你填写的接口（追问时连同这段对话此前的问答）。截图只在本机识别，不保存也不上传，发送的只有识别出的文字。
+- 只有 Quick AI 提问和翻译时，问题或原文会发送到你填写的接口（Chat 模式追问时连同这段对话此前的问答；Agent 模式会发送提问与审批决策，并由你配置的 OIMate 服务端持久化会话，本地只保存当前 `session_id`）。截图只在本机识别，不保存也不上传，发送的只有识别出的文字。
 - 按 `⌥D` 时如果辅助功能读不到选中的文字（如 Chrome 网页、预览中的 PDF），OI 会模拟按一次 `⌘C` 读出选区，读完立即恢复剪贴板原来的内容；剪贴板管理器可能记下这一次复制。
-- 除此之外，只有在设置中点「获取模型」「测试连接」时会向你填写的接口读取模型列表（不发送提问或原文），以及手动选择「检查更新…」时会访问 GitHub。
+- 除此之外，只有在设置中点「获取模型」「测试连接」时会向你填写的接口读取模型列表，或向 OIMate 服务调用 `/v1/health` 读取运行概览（均不发送提问或原文），以及手动选择「检查更新…」时会访问 GitHub。
 
 ## 常见问题
 
@@ -174,10 +180,10 @@ App -> UI -> Features / Application / Domain
 | 目录 | 职责 |
 | --- | --- |
 | `App/` | Composition Root：生命周期入口与协调；`AppDependencies.live(configuration:)` 是唯一创建具体依赖的地方 |
-| `Domain/` | 业务模型（App、文件、搜索结果、快速查询、翻译语言），Foundation-only、`Sendable` |
+| `Domain/` | 业务模型（App、文件、搜索结果、快速查询、翻译语言、Quick AI 与 Agent），Foundation-only、`Sendable` |
 | `Application/` | `Ports` 外部能力协议、`UseCases` 业务流程、`Search` 应用搜索索引与拼音归一化、`Errors` 稳定的错误模型 |
-| `Features/` | 功能状态与视图模型：`Launcher`（搜索、快速查询、网址识别、`⌘K` 菜单）、`Settings`、`Translator`，以及共用的 Markdown 与流式文本 `Shared` |
-| `Infrastructure/` | 系统能力实现：应用扫描与目录监听、Spotlight 文件检索、NSWorkspace 打开、Carbon 快捷键、登录项、OpenAI 兼容客户端与钥匙串、取词与截图识字、通知、更新查询、UserDefaults 存储 |
+| `Features/` | 功能状态与视图模型：`Launcher`（搜索、快速查询、网址识别、`⌘K` 菜单、Quick AI）、`Settings`、`Translator`，以及共用的 Markdown 与流式文本 `Shared` |
+| `Infrastructure/` | 系统能力实现：应用扫描与目录监听、Spotlight 文件检索、NSWorkspace 打开、Carbon 快捷键、登录项、OpenAI 兼容客户端、OIMate Agent 客户端与钥匙串、取词与截图识字、本机 IP、通知、更新查询、UserDefaults 存储 |
 | `UI/` | AppKit / SwiftUI 桥接：启动器面板、菜单栏、设置窗口、翻译气泡与框选、图标缓存、更新提醒 |
 | `OITests/` | 单元测试 |
 | `assets/`、`scripts/` | 图标源文件、dmg 背景图与发布脚本 |

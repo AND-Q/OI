@@ -46,6 +46,10 @@ Press `Tab` in the panel to switch into Quick AI for streaming answers and follo
 
 ![Quick AI conversation view](docs/images/quick-ai.png)
 
+Paired with a cloud OIMate server in Agent mode, you can inspect the reasoning process and live tool call progress, with manual approvals, persistent sessions, and context compaction:
+
+![Quick AI Agent mode (paired with OIMate)](docs/images/quick-ai-agent.jpg)
+
 Select text in any app and press `⌥D` (or force click a word on the trackpad) to stream the translation into a bubble next to the original—with pinning, offline speech, and `Enter` to copy:
 
 ![Translator bubble](docs/images/translator-bubble.png)
@@ -98,6 +102,8 @@ In the launcher panel:
 | `⌘K` | Quick actions menu |
 | `Esc` | Clear the input first, then close the panel |
 
+In Quick AI: `⌘N` starts a new conversation, and `Enter` with an empty input copies the latest reply and closes. In Agent mode, `⌘↩` allows and `⌘⌫` denies a pending approval, the first `Esc` during a run or approval cancels the current turn (press again to close), and `/compact` manually compacts the context.
+
 In a translation bubble: `Enter` copies the translation and closes, `⌘C` copies, `⌘⇧S` reads the original aloud, `Esc` dismisses, `⌘W` closes.
 
 ## Search examples
@@ -118,7 +124,7 @@ Matches fall into 8 tiers: exact → name prefix → word prefix → bundle name
 Configure endpoints in **Settings… → Quick AI** and **Settings… → Translator**:
 
 - **Chat mode & Translator**: enter an OpenAI-compatible endpoint such as `https://api.openai.com/v1`; for local Ollama, use `http://localhost:11434/v1` and leave the API key empty. Click **Test Connection** or **Fetch Models** to verify and choose a model.
-- **Agent mode (OIMate)**: enter your cloud OIMate server URL and Bearer token, pick an approval mode (Follow Server / Auto Approve / Manual Approval), and click **Test Connection** to verify `/v1/health`.
+- **Agent mode (OIMate)**: OIMate is a companion self-hosted cloud Agent server (exposing a `/v1/*` HTTP + SSE gateway). Enter its server URL and API Token (Bearer token), pick an approval mode (Follow Server / Auto Approve / Manual Approval), and click **Test Connection** to verify `/v1/health` and view the server's model and tool counts.
 - For translation, a fast model without thinking works best, or set the reasoning effort to `low`.
 
 ## Permissions and privacy
@@ -128,12 +134,12 @@ Configure endpoints in **Settings… → Quick AI** and **Settings… → Transl
 | Desktop, Documents, and Downloads folders | File search | At first launch; no longer requested once file search is off |
 | Accessibility | Reading the selected text and the word under the pointer | When you turn it on in **Settings… → Permissions** |
 | Screen Recording | Screenshot translation | The first time you press `⌥S` |
-| Notifications | Explaining why an app or file failed to open | The first time one is needed |
+| Notifications | Explaining why an app or file failed to open; alerting you when an Agent approval is waiting in the background | The first time one is needed |
 
 - App search, file search, and quick queries run locally. Search terms and opened files are not recorded; only app launch counts and last-used times are kept for ranking, and you can turn that off in Settings.
-- Your question or the original text is sent to the API you entered only when you ask Quick AI or translate (a follow-up also sends the earlier questions and answers in the conversation). Screenshots are recognized on your Mac and are never saved or uploaded; only the recognized text is sent.
+- Your question or the original text is sent to the API you entered only when you ask Quick AI or translate (Chat follow-ups also send earlier turns in the conversation; Agent mode sends questions and approval decisions, persists sessions on your configured OIMate server, and only stores the current `session_id` locally). Screenshots are recognized on your Mac and are never saved or uploaded; only the recognized text is sent.
 - If Accessibility can't read the selected text when you press `⌥D` (in Chrome pages or PDFs in Preview, for example), OI presses `⌘C` once to read the selection, then immediately puts back what was on your clipboard. Clipboard managers may still record that copy.
-- Beyond that, OI only reads the model list from the API you entered when you click **Fetch Models** or **Test Connection** in Settings (no questions or text are sent), and only contacts GitHub when you choose **Check for Updates…**.
+- Beyond that, OI only contacts the API you entered when you click **Fetch Models** or **Test Connection** in Settings (reading the model list or calling `/v1/health` on OIMate; no questions or text are sent), and only contacts GitHub when you choose **Check for Updates…**.
 
 ## FAQ
 
@@ -174,10 +180,10 @@ App -> UI -> Features / Application / Domain
 | Folder | Responsibility |
 | --- | --- |
 | `App/` | Composition root: app lifecycle and coordination; `AppDependencies.live(configuration:)` is the only place that creates concrete dependencies |
-| `Domain/` | Business models (apps, files, search results, quick queries, translation languages); Foundation-only and `Sendable` |
+| `Domain/` | Business models (apps, files, search results, quick queries, translation languages, Quick AI and Agent); Foundation-only and `Sendable` |
 | `Application/` | `Ports` protocols for external capabilities, `UseCases` business flows, `Search` app search index and pinyin normalization, `Errors` stable error model |
-| `Features/` | Feature state and view models: `Launcher` (search, quick queries, URL detection, `⌘K` menu), `Settings`, `Translator`, plus the shared Markdown and streaming text in `Shared` |
-| `Infrastructure/` | System implementations: app scanning and folder watching, Spotlight file search, NSWorkspace opening, Carbon shortcuts, login item, OpenAI-compatible client and keychain, text capture and screen text recognition, notifications, update checks, UserDefaults storage |
+| `Features/` | Feature state and view models: `Launcher` (search, quick queries, URL detection, `⌘K` menu, Quick AI), `Settings`, `Translator`, plus the shared Markdown and streaming text in `Shared` |
+| `Infrastructure/` | System implementations: app scanning and folder watching, Spotlight file search, NSWorkspace opening, Carbon shortcuts, login item, OpenAI-compatible client, OIMate Agent client and keychain, text capture and screen text recognition, local IP lookup, notifications, update checks, UserDefaults storage |
 | `UI/` | AppKit / SwiftUI bridging: launcher panel, menu bar, settings window, translation bubbles and area selection, icon cache, update alerts |
 | `OITests/` | Unit tests |
 | `assets/`, `scripts/` | Icon sources, dmg background, and release scripts |
