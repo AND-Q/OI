@@ -65,6 +65,54 @@
         }
       }
     },
+    "%lld 个" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个"
+          }
+        }
+      }
+    },
+    "%lld 步" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld steps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 步"
+          }
+        }
+      }
+    },
+    "%lld 轮" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld turns"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 轮"
+          }
+        }
+      }
+    },
     "Agent 模式" : {
       "localizations" : {
         "en" : {
@@ -417,6 +465,38 @@
         }
       }
     },
+    "Prefix Hash" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prefix Hash"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prefix Hash"
+          }
+        }
+      }
+    },
+    "上下文与会话信息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context & Session Info"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文与会话信息"
+          }
+        }
+      }
+    },
     "上下文压缩失败，原有历史未受影响。" : {
       "localizations" : {
         "en" : {
@@ -445,6 +525,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上下文压缩失败：%@"
+          }
+        }
+      }
+    },
+    "上下文窗口" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context Window"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文窗口"
           }
         }
       }
@@ -561,22 +657,6 @@
         }
       }
     },
-    "云端历史会话与操作" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloud Session History & Actions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "云端历史会话与操作"
-          }
-        }
-      }
-    },
     "仅用于截图翻译：按下快捷键时截取屏幕画面用于定格框选，在本机识别选区中的文字，截图不保存也不上传；开启后需按系统提示重新打开 OI" : {
       "localizations" : {
         "en" : {
@@ -605,6 +685,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以后再说"
+          }
+        }
+      }
+    },
+    "会话 ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话 ID"
+          }
+        }
+      }
+    },
+    "会话累计" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session Total"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话累计"
           }
         }
       }
@@ -653,6 +765,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保持开启「用力点按和触感反馈」"
+          }
+        }
+      }
+    },
+    "停止原因" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Reason"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止原因"
           }
         }
       }
@@ -813,6 +941,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "划词翻译"
+          }
+        }
+      }
+    },
+    "刷新会话信息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh session info"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新会话信息"
           }
         }
       }
@@ -1085,6 +1229,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只用 ⌘ 会覆盖各应用的同名快捷键，请加上 ⌥ 或 ⌃"
+          }
+        }
+      }
+    },
+    "可用工具" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tools"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可用工具"
           }
         }
       }
@@ -1394,6 +1554,22 @@
         }
       }
     },
+    "完成一轮对话后显示 Token 与缓存统计" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token and cache metrics appear after a turn completes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成一轮对话后显示 Token 与缓存统计"
+          }
+        }
+      }
+    },
     "审批模式" : {
       "localizations" : {
         "en" : {
@@ -1410,6 +1586,22 @@
         }
       }
     },
+    "对话轮次" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turns"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话轮次"
+          }
+        }
+      }
+    },
     "屏幕录制权限" : {
       "localizations" : {
         "en" : {
@@ -1422,6 +1614,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "屏幕录制权限"
+          }
+        }
+      }
+    },
+    "工作区" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区"
           }
         }
       }
@@ -1918,6 +2126,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "思考过程"
+          }
+        }
+      }
+    },
+    "总输入" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prompt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总输入"
           }
         }
       }
@@ -2802,6 +3026,22 @@
         }
       }
     },
+    "未缓存输入" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncached"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未缓存输入"
+          }
+        }
+      }
+    },
     "未获取到局域网 IPv4 地址" : {
       "localizations" : {
         "en" : {
@@ -2862,6 +3102,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本机 IP · 按回车复制"
+          }
+        }
+      }
+    },
+    "本轮" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last Turn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本轮"
+          }
+        }
+      }
+    },
+    "本轮执行中，完成后更新" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn in progress — updates when finished"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本轮执行中，完成后更新"
+          }
+        }
+      }
+    },
+    "本轮步数" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn Steps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本轮步数"
           }
         }
       }
@@ -2974,6 +3262,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在加载会话…"
+          }
+        }
+      }
+    },
+    "正在加载会话信息…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading session info…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载会话信息…"
           }
         }
       }
@@ -3266,6 +3570,22 @@
         }
       }
     },
+    "点击复制" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click to copy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点击复制"
+          }
+        }
+      }
+    },
     "点按修改原文，按回车重新翻译" : {
       "localizations" : {
         "en" : {
@@ -3458,6 +3778,22 @@
         }
       }
     },
+    "累计" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "累计"
+          }
+        }
+      }
+    },
     "继续上次会话，按回车发送（⌘N 新对话）" : {
       "localizations" : {
         "en" : {
@@ -3486,6 +3822,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "继续追问"
+          }
+        }
+      }
+    },
+    "缓存写入" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache Write"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存写入"
+          }
+        }
+      }
+    },
+    "缓存命中率" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache Hit Rate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存命中率"
+          }
+        }
+      }
+    },
+    "缓存读取" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache Read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存读取"
           }
         }
       }
@@ -3646,6 +4030,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聚焦搜索"
+          }
+        }
+      }
+    },
+    "自动压缩阈值 %lld%%" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-compact at %lld%%"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动压缩阈值 %lld%%"
           }
         }
       }
@@ -4066,6 +4466,22 @@
         }
       }
     },
+    "输出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出"
+          }
+        }
+      }
+    },
     "输出文件：%@" : {
       "localizations" : {
         "en" : {
@@ -4142,6 +4558,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接失败：%@"
+          }
+        }
+      }
+    },
+    "连接成功 · %@ · %@ 上下文 · %lld 个工具 · 默认%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected · %@ · %@ context · %lld tools · Default: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接成功 · %@ · %@ 上下文 · %lld 个工具 · 默认%@"
           }
         }
       }
@@ -4394,454 +4826,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "韩语"
-          }
-        }
-      }
-    },
-    "%lld 个" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 个"
-          }
-        }
-      }
-    },
-    "%lld 步" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld steps"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 步"
-          }
-        }
-      }
-    },
-    "%lld 轮" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld turns"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 轮"
-          }
-        }
-      }
-    },
-    "Prefix Hash" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prefix Hash"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prefix Hash"
-          }
-        }
-      }
-    },
-    "上下文与会话信息" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Context & Session Info"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上下文与会话信息"
-          }
-        }
-      }
-    },
-    "会话 ID" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Session ID"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会话 ID"
-          }
-        }
-      }
-    },
-    "停止原因" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stop Reason"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "停止原因"
-          }
-        }
-      }
-    },
-    "刷新会话信息" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Refresh session info"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刷新会话信息"
-          }
-        }
-      }
-    },
-    "可用工具" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tools"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可用工具"
-          }
-        }
-      }
-    },
-    "对话轮次" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turns"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "对话轮次"
-          }
-        }
-      }
-    },
-    "工作区" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Workspace"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作区"
-          }
-        }
-      }
-    },
-    "完成一轮对话后显示 Token 与缓存统计" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Token and cache metrics appear after a turn completes"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成一轮对话后显示 Token 与缓存统计"
-          }
-        }
-      }
-    },
-    "总输入" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prompt"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "总输入"
-          }
-        }
-      }
-    },
-    "本轮" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last Turn"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本轮"
-          }
-        }
-      }
-    },
-    "本轮执行中，完成后更新" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn in progress — updates when finished"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本轮执行中，完成后更新"
-          }
-        }
-      }
-    },
-    "本轮步数" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn Steps"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本轮步数"
-          }
-        }
-      }
-    },
-    "未缓存输入" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uncached"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未缓存输入"
-          }
-        }
-      }
-    },
-    "正在加载会话信息…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading session info…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在加载会话信息…"
-          }
-        }
-      }
-    },
-    "点击复制" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click to copy"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点击复制"
-          }
-        }
-      }
-    },
-    "累计" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Total"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "累计"
-          }
-        }
-      }
-    },
-    "缓存写入" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cache Write"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "缓存写入"
-          }
-        }
-      }
-    },
-    "缓存命中率" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cache Hit Rate"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "缓存命中率"
-          }
-        }
-      }
-    },
-    "缓存读取" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cache Read"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "缓存读取"
-          }
-        }
-      }
-    },
-    "输出" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Output"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输出"
-          }
-        }
-      }
-    },
-    "上下文窗口" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Context Window"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上下文窗口"
-          }
-        }
-      }
-    },
-    "自动压缩阈值 %lld%%" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auto-compact at %lld%%"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动压缩阈值 %lld%%"
-          }
-        }
-      }
-    },
-    "连接成功 · %@ · %@ 上下文 · %lld 个工具 · 默认%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connected · %@ · %@ context · %lld tools · Default: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接成功 · %@ · %@ 上下文 · %lld 个工具 · 默认%@"
-          }
-        }
-      }
-    },
-    "会话累计" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Session Total"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会话累计"
           }
         }
       }
