@@ -289,7 +289,7 @@ struct LauncherView: View {
     }
 
     private var agentHistoryButton: some View {
-        QuickAIHeaderButton(systemImage: "clock.arrow.circlepath", help: "云端历史会话与操作") {
+        QuickAIHeaderButton(systemImage: "clock.arrow.circlepath", help: "云端历史会话") {
             isAgentSessionInfoPresented = false
             isAgentHistoryPresented.toggle()
             if isAgentHistoryPresented {
@@ -302,14 +302,9 @@ struct LauncherView: View {
                 currentSessionID: viewModel.quickAISession?.remoteSessionID ?? viewModel.resumableAgentSessionID,
                 isLoading: viewModel.isLoadingAgentHistory,
                 errorMessage: viewModel.agentHistoryError,
-                canCompact: viewModel.canCompactAgentSession,
                 onSelect: { summary in
                     isAgentHistoryPresented = false
                     viewModel.selectAgentHistorySession(summary)
-                },
-                onCompact: {
-                    isAgentHistoryPresented = false
-                    viewModel.compactCurrentAgentSession()
                 },
                 onRefresh: {
                     viewModel.loadAgentHistorySessions()
@@ -454,15 +449,13 @@ private struct QuickAIModeSwitch: View {
     }
 }
 
-/// 云端 `oi` 渠道历史会话弹出列表，并附带「压缩当前上下文」操作入口。
+/// 云端 `oi` 渠道历史会话弹出列表。
 private struct AgentHistoryPopover: View {
     let sessions: [AgentSessionSummary]
     let currentSessionID: String?
     let isLoading: Bool
     let errorMessage: String?
-    let canCompact: Bool
     let onSelect: (AgentSessionSummary) -> Void
-    let onCompact: () -> Void
     let onRefresh: () -> Void
 
     var body: some View {
@@ -560,29 +553,6 @@ private struct AgentHistoryPopover: View {
                     }
                     .frame(maxHeight: 240)
                 }
-            }
-
-            if canCompact {
-                Divider()
-                Button {
-                    onCompact()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.down.right.and.arrow.up.left")
-                            .font(.system(size: 11))
-                        Text("压缩当前会话上下文")
-                            .font(.system(size: 12))
-                        Spacer()
-                        Text(verbatim: "/compact")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
         }
         .frame(width: 310)
