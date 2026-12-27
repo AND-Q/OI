@@ -26,7 +26,8 @@ struct QuickAIAnswerView<Input: View>: View {
     /// 对话上下的留白。
     private static var contentVerticalPadding: CGFloat { 14 }
 
-    @State private var position = ScrollPosition(edge: .top)
+    @State private var position: ScrollPosition
+    @State private var pendingScrollToBottom: Bool
     @State private var metrics = ScrollMetrics()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,6 +49,8 @@ struct QuickAIAnswerView<Input: View>: View {
         self.onApprove = onApprove
         self.onDeny = onDeny
         self.input = input()
+        _position = State(initialValue: session.isRestoredFromHistory ? ScrollPosition(edge: .bottom) : ScrollPosition(edge: .top))
+        _pendingScrollToBottom = State(initialValue: session.isRestoredFromHistory)
     }
 
     var body: some View {
@@ -65,10 +68,13 @@ struct QuickAIAnswerView<Input: View>: View {
                     }
                     // 间距算在这一轮里：滚到这一轮的顶部时，问题上方正好是这段空白，上一轮完全移出可见区域。
                     .padding(.top, index == 0 ? 0 : Self.turnSpacing)
-                    // 追问时最后一轮至少有整个滚动区域那么高，才能把它滚到顶部，回答在下方的空白里往下长。
+                    // 追问时最后一轮至少有整个滚动区域那么高，才能把它滚到顶部，回答在下方的空白里往下长；
+                    // 打开云端历史会话时不额外撑高尾部留白，确保直接停在最后一条消息底部。
                     .frame(
                         maxWidth: .infinity,
-                        minHeight: index > 0 && index == session.turns.count - 1 ? lastTurnMinHeight : nil,
+                        minHeight: !session.isRestoredFromHistory && index > 0 && index == session.turns.count - 1
+                            ? lastTurnMinHeight
+                            : nil,
                         alignment: .topLeading
                     )
                     .id(index)
@@ -96,20 +102,50 @@ struct QuickAIAnswerView<Input: View>: View {
             )
         } action: { _, new in
             metrics = new
+            if pendingScrollToBottom, session.isRestoredFromHistory, !session.turns.isEmpty {
+                let isExpandedEnough = new.containerHeight
+                    >= LauncherLayout.quickAIHeight - LauncherLayout.quickAIComposerHeight - 20
+                if isExpandedEnough && new.offset >= new.maxOffset - 1 {
+                    pendingScrollToBottom = false
+                } else {
+                    position.scrollTo(edge: .bottom)
+                }
+            }
         }
-        // 发送新的问题时把这一轮平滑滚到顶部，回答在它下方往下长，输出期间不自动跟随到最后一行。
+        .onAppear {
+            guard session.isRestoredFromHistory, !session.turns.isEmpty else { return }
+            scrollToBottomAfterLayout()
+        }
+        // 发送新的问题时把这一轮平滑滚到顶部，回答在它下方往下长，输出期间不自动跟随到最后一行；
+        // 若是刚载入的历史会话（轮数变化来自切会话），直接贴底显示最新一条消息。
         .onChange(of: session.turns.count) {
             guard !session.turns.isEmpty else { return }
-            withAnimation(.easeOut(duration: 0.25)) {
+            if session.isRestoredFromHistory {
+                scrollToBottomAfterLayout()
+            } else {
+                pendingScrollToBottom = false
+                withAnimation(.easeOut(duration: 0.25)) {
+                    position.scrollTo(id: session.turns.count - 1, anchor: .top)
+                }
+            }
+        }
+        // 再次呼出回到这段对话或切换历史会话：历史会话停在最底部，进行中/追问过的会话从最后一轮开始。
+        .onChange(of: restoreRequest) {
+            guard !session.turns.isEmpty else { return }
+            if session.isRestoredFromHistory {
+                scrollToBottomAfterLayout()
+            } else {
+                pendingScrollToBottom = false
                 position.scrollTo(id: session.turns.count - 1, anchor: .top)
             }
         }
-        // 再次呼出回到这段对话或切换历史会话时同样从最后一轮开始。
-        .onChange(of: restoreRequest) {
-            guard !session.turns.isEmpty else { return }
-            position.scrollTo(id: session.turns.count - 1, anchor: .top)
+        .onChange(of: session.isRestoredFromHistory) { _, isHistory in
+            if !isHistory {
+                pendingScrollToBottom = false
+            }
         }
         .onChange(of: scrollRequest) { _, request in
+            pendingScrollToBottom = false
             let target = min(
                 max(metrics.offset + CGFloat(request.direction) * Self.keyboardScrollStep, 0),
                 metrics.maxOffset
@@ -138,6 +174,15 @@ struct QuickAIAnswerView<Input: View>: View {
             .animation(.easeOut(duration: 0.2), value: session.pendingApproval?.request.approvalID)
         }
         .frame(minHeight: LauncherLayout.quickAIComposerHeight)
+    }
+
+    private func scrollToBottomAfterLayout() {
+        pendingScrollToBottom = true
+        position.scrollTo(edge: .bottom)
+        Task { @MainActor in
+            guard pendingScrollToBottom, session.isRestoredFromHistory, !session.turns.isEmpty else { return }
+            position.scrollTo(edge: .bottom)
+        }
     }
 
     private var lastTurnMinHeight: CGFloat {

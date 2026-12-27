@@ -810,7 +810,8 @@ final class LauncherViewModel: ObservableObject {
                         mode: .agent,
                         modelName: detail.model,
                         remoteSessionID: detail.sessionID,
-                        turns: historyTurns
+                        turns: historyTurns,
+                        isRestoredFromHistory: true
                     )
                     restored.applySessionDetail(detail)
                     self.agentSession = restored
@@ -857,7 +858,13 @@ final class LauncherViewModel: ObservableObject {
 
         agentCompactTask?.cancel()
         if agentSession == nil {
-            agentSession = QuickAISession(mode: .agent, modelName: "", remoteSessionID: sessionID, turns: [])
+            agentSession = QuickAISession(
+                mode: .agent,
+                modelName: "",
+                remoteSessionID: sessionID,
+                turns: [],
+                isRestoredFromHistory: true
+            )
         }
         agentSession?.isCompacting = true
         agentSession?.notice = String(localized: "正在压缩上下文…")

@@ -715,6 +715,7 @@ final class OIMateAgentTests: XCTestCase {
         await viewModel.selectAgentHistorySession(summary)?.value
 
         let info = try XCTUnwrap(viewModel.quickAISession?.agentInfo)
+        XCTAssertEqual(viewModel.quickAISession?.isRestoredFromHistory, true)
         XCTAssertEqual(info.workspace, "/root/workspace")
         XCTAssertEqual(info.approvalMode, "auto")
         XCTAssertEqual(info.prefixHash, "hist1234")

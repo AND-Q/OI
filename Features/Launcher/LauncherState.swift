@@ -160,6 +160,8 @@ struct QuickAISession: Equatable, Sendable {
     var notice: String?
     /// 正在手动执行上下文压缩。
     var isCompacting = false
+    /// 是否由云端历史会话直接打开（打开时默认停在最底部，追问后恢复新问题置顶滚动）。
+    var isRestoredFromHistory = false
 
     init(
         question: String,
@@ -181,13 +183,15 @@ struct QuickAISession: Equatable, Sendable {
         modelName: String,
         remoteSessionID: String?,
         turns: [Turn],
-        agentInfo: AgentSessionInfo? = nil
+        agentInfo: AgentSessionInfo? = nil,
+        isRestoredFromHistory: Bool = false
     ) {
         self.mode = mode
         self.modelName = modelName
         self.remoteSessionID = remoteSessionID
         self.turns = turns
         self.agentInfo = mode == .agent ? (agentInfo ?? AgentSessionInfo()) : nil
+        self.isRestoredFromHistory = isRestoredFromHistory
     }
 
     /// 最后一轮：流式增量写入这一轮，重试也只重来这一轮。
@@ -206,6 +210,7 @@ struct QuickAISession: Equatable, Sendable {
         turns.append(Turn(question: question))
         isAnswerCopied = false
         notice = nil
+        isRestoredFromHistory = false
     }
 
     /// 在当前轮次之前补齐从云端拉取的历史轮次（从胶囊态续聊时使用）。
@@ -221,6 +226,7 @@ struct QuickAISession: Equatable, Sendable {
         isAnswerCopied = false
         pendingApproval = nil
         notice = nil
+        isRestoredFromHistory = false
     }
 
     /// 记录一次新的工具开始执行（或更新已有 callID）。
