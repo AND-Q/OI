@@ -38,7 +38,7 @@ Type to match apps and files in real time—ranked by match tier and usage frequ
 
 ### AI and translation
 
-- **Quick AI (Chat / Agent modes)**: press `Tab` in the panel to cycle through Search, Chat, and Agent (or `⇧Tab` inside Quick AI to switch directly). Chat connects directly to any OpenAI-compatible API (including local Ollama) for fast streaming Markdown Q&A; Agent connects to your cloud OIMate server with live tool progress, manual approvals (`⌘↩` allow / `⌘⌫` deny), persistent cloud sessions, history switching, and `/compact` context compaction.
+- **Quick AI (Chat / Agent modes)**: press `Tab` in the panel to cycle through Search, Chat, and Agent (or `⇧Tab` inside Quick AI to switch directly). Chat connects directly to any OpenAI-compatible API (including local Ollama) for fast streaming Markdown Q&A; Agent connects to your cloud OIMate server with live tool progress, manual approvals (`⌘↩` allow / `⌘⌫` deny), persistent cloud sessions, history switching, live context window and cache hit-rate inspection, and one-click or `/compact` context compaction.
 - **Translator**: force click on the trackpad to translate the word under the pointer, or press `⌥D` to translate the selected text (the clipboard when nothing is selected). The translation streams into a bubble next to the original; bubbles can be dragged and pinned, and the original can be read aloud offline with the system voice.
 - **Screenshot translation**: for text you can't select, such as images or video subtitles, press `⌥S` and select an area of the screen. The text is recognized on your Mac, then translated.
 
@@ -49,6 +49,10 @@ Press `Tab` in the panel to switch into Quick AI for streaming answers and follo
 Paired with a cloud OIMate server in Agent mode, you can inspect the reasoning process and live tool call progress, with manual approvals, persistent sessions, and context compaction:
 
 ![Quick AI Agent mode (paired with OIMate)](docs/images/quick-ai-agent.jpg)
+
+Click the context pill on the right of the header bar (such as `210.6k / 1M`) to inspect context window usage and auto-compact threshold, cache hit rate, token totals, workspace, available tools, Prefix Hash, and session ID—or compact the context with one click:
+
+![Quick AI Agent context window and session info](docs/images/quick-ai-agent-context.jpg)
 
 Select text in any app and press `⌥D` (or force click a word on the trackpad) to stream the translation into a bubble next to the original—with pinning, offline speech, and `Enter` to copy:
 
@@ -124,7 +128,7 @@ Matches fall into 8 tiers: exact → name prefix → word prefix → bundle name
 Configure endpoints in **Settings… → Quick AI** and **Settings… → Translator**:
 
 - **Chat mode & Translator**: enter an OpenAI-compatible endpoint such as `https://api.openai.com/v1`; for local Ollama, use `http://localhost:11434/v1` and leave the API key empty. Click **Test Connection** or **Fetch Models** to verify and choose a model.
-- **Agent mode (OIMate)**: OIMate is a companion self-hosted cloud Agent server (exposing a `/v1/*` HTTP + SSE gateway). Enter its server URL and API Token (Bearer token), pick an approval mode (Follow Server / Auto Approve / Manual Approval), and click **Test Connection** to verify `/v1/health` and view the server's model and tool counts.
+- **Agent mode (OIMate)**: OIMate is a companion self-hosted cloud Agent server (exposing a `/v1/*` HTTP + SSE gateway). Enter its server URL and API Token (Bearer token), pick an approval mode (Follow Server / Auto Approve / Manual Approval), and click **Test Connection** to verify `/v1/health` and view the server's model, context window size, and tool counts.
 - For translation, a fast model without thinking works best, or set the reasoning effort to `low`.
 
 ## Permissions and privacy
