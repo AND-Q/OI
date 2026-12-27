@@ -260,6 +260,7 @@ struct LauncherView: View {
 
     private func agentSessionInfoButton(session: QuickAISession) -> some View {
         AgentSessionInfoTrigger(
+            context: session.agentInfo?.contextStatus,
             usage: session.agentInfo?.displayUsage,
             isPresented: isAgentSessionInfoPresented
         ) {
@@ -637,8 +638,9 @@ private struct QuickAIHeaderButton: View {
     }
 }
 
-/// Agent 标题栏右侧的上下文与用量入口：有 Token 用量时显示紧凑胶囊（如 `18.2k · 92%`），尚无数据时显示信息图标。
+/// Agent 标题栏右侧的上下文与用量入口：有上下文窗口数据时显示 `6.8k / 1M`，旧服务端回退到 `13.9M · 97%`，尚无数据时显示信息图标。
 private struct AgentSessionInfoTrigger: View {
+    let context: AgentContextStatus?
     let usage: AgentTokenUsage?
     let isPresented: Bool
     let action: () -> Void
@@ -647,7 +649,24 @@ private struct AgentSessionInfoTrigger: View {
 
     var body: some View {
         Button(action: action) {
-            if let usage, usage.hasAnyTokens {
+            if let context, context.isValid {
+                let used = LauncherViewModel.formatTokenCount(context.tokens)
+                let total = LauncherViewModel.formatContextWindow(context.window)
+                let isNearCompact = context.compactThreshold > 0
+                    && context.effectiveUsageRatio >= context.compactThreshold
+                Text(verbatim: "\(used) / \(total)")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(isNearCompact ? Color.orange : Color.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        Color.primary.opacity(isHovered || isPresented ? 0.11 : 0.055),
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
+            } else if let usage, usage.hasAnyTokens {
                 let prompt = LauncherViewModel.formatTokenCount(usage.promptTokens)
                 let hitRate = Int((min(max(usage.cacheHitRate, 0), 1) * 100).rounded())
                 Text(verbatim: "\(prompt) · \(hitRate)%")
@@ -695,6 +714,8 @@ private struct AgentSessionInfoPopover: View {
 
     @State private var scope: UsageScope = .cumulative
     @State private var isToolsExpanded = false
+    @State private var isRefreshHovered = false
+    @State private var isToolsHovered = false
     @State private var copiedFieldID: String?
     @State private var copyFeedbackTask: Task<Void, Never>?
 
@@ -734,15 +755,24 @@ private struct AgentSessionInfoPopover: View {
             || info?.hasMetadata == true
     }
 
+    private var validContext: AgentContextStatus? {
+        guard let context = info?.contextStatus, context.isValid else { return nil }
+        return context
+    }
+
+    private var showsCompactAction: Bool {
+        canCompact || session.isCompacting
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerRow
+            if let context = validContext {
+                Divider()
+                contextWindowSection(context)
+            }
             Divider()
             usageSection
-            if canCompact {
-                Divider()
-                compactButton
-            }
             if hasAnyMetadata {
                 Divider()
                 metadataSection
@@ -761,36 +791,116 @@ private struct AgentSessionInfoPopover: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
             Spacer()
-            if showsScopePicker {
-                HStack(spacing: 1) {
-                    scopePill(title: "累计", target: .cumulative)
-                    scopePill(title: "本轮", target: .lastTurn)
-                }
-                .padding(2)
-                .background(Color.primary.opacity(0.06), in: Capsule())
-            }
             if session.remoteSessionID != nil {
                 Button {
                     onRefresh()
                 } label: {
-                    if isRefreshing {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .frame(width: 12, height: 12)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                    Group {
+                        if isRefreshing {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .frame(width: 22, height: 22)
+                    .background(
+                        Color.primary.opacity(isRefreshHovered && !isRefreshing ? 0.08 : 0),
+                        in: Circle()
+                    )
+                    .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .onHover { isRefreshHovered = $0 }
                 .help("刷新会话信息")
                 .disabled(isRefreshing)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
+
+    private func contextWindowSection(_ context: AgentContextStatus) -> some View {
+        let clampedRatio = context.effectiveUsageRatio
+        let threshold = min(max(context.compactThreshold, 0), 1)
+        let isNearCompact = threshold > 0 && clampedRatio >= threshold
+        let isApproachingCompact = threshold > 0 && clampedRatio >= threshold * 0.85
+        let barColor: Color = isNearCompact
+            ? .orange
+            : (isApproachingCompact ? .orange.opacity(0.8) : .accentColor)
+        let usedText = LauncherViewModel.formatTokenCount(context.tokens)
+        let windowText = LauncherViewModel.formatContextWindow(context.window)
+        let percentText = LauncherViewModel.formatContextUsagePercent(clampedRatio)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            if session.isStreaming {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("本轮执行中，完成后更新")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(spacing: 6) {
+                Text("上下文窗口")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(verbatim: "\(usedText) / \(windowText) · \(percentText)")
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(isNearCompact ? Color.orange : Color.primary)
+            }
+
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(height: 5)
+                    Capsule()
+                        .fill(barColor.opacity(0.82))
+                        .frame(width: max(width * clampedRatio, clampedRatio > 0 ? 4 : 0), height: 5)
+                    if threshold > 0 && threshold < 1 {
+                        RoundedRectangle(cornerRadius: 0.75)
+                            .fill(Color.primary.opacity(0.32))
+                            .frame(width: 1.5, height: 9)
+                            .offset(x: max(min(width * threshold - 0.75, width - 1.5), 0))
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 9)
+
+            HStack(spacing: 6) {
+                Text(verbatim: "\(Self.formatExactTokens(context.tokens)) / \(Self.formatExactTokens(context.window))")
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if threshold > 0 && threshold < 1 {
+                    let thresholdPercent = Int((threshold * 100).rounded())
+                    Text("自动压缩阈值 \(thresholdPercent)%")
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if showsCompactAction {
+                CompactContextButton(
+                    isCompacting: session.isCompacting,
+                    isDisabled: !canCompact,
+                    isEmphasized: isNearCompact,
+                    action: onCompact
+                )
+                .padding(.top, 4)
+            }
+        }
+        .padding(12)
     }
 
     private func scopePill(title: LocalizedStringKey, target: UsageScope) -> some View {
@@ -811,7 +921,7 @@ private struct AgentSessionInfoPopover: View {
 
     private var usageSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if session.isStreaming {
+            if session.isStreaming && validContext == nil {
                 HStack(spacing: 6) {
                     ProgressView()
                         .controlSize(.mini)
@@ -827,14 +937,30 @@ private struct AgentSessionInfoPopover: View {
                 let barColor: Color = hitPercent >= 50 ? .green : .accentColor
 
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack {
+                    HStack(spacing: 6) {
                         Text("缓存命中率")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                        if !showsScopePicker {
+                            Text(isShowingLastTurn ? "本轮" : "会话累计")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Color.primary.opacity(0.055), in: Capsule())
+                        }
                         Spacer()
                         Text(verbatim: "\(hitPercent)%")
                             .font(.system(size: 12, weight: .semibold).monospacedDigit())
                             .foregroundStyle(hitPercent >= 50 ? Color.green : Color.primary)
+                        if showsScopePicker {
+                            HStack(spacing: 1) {
+                                scopePill(title: "累计", target: .cumulative)
+                                scopePill(title: "本轮", target: .lastTurn)
+                            }
+                            .padding(2)
+                            .background(Color.primary.opacity(0.06), in: Capsule())
+                        }
                     }
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
@@ -889,6 +1015,15 @@ private struct AgentSessionInfoPopover: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            if validContext == nil, showsCompactAction {
+                CompactContextButton(
+                    isCompacting: session.isCompacting,
+                    isDisabled: !canCompact,
+                    isEmphasized: false,
+                    action: onCompact
+                )
+            }
         }
         .padding(12)
     }
@@ -905,28 +1040,6 @@ private struct AgentSessionInfoPopover: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
         }
-    }
-
-    private var compactButton: some View {
-        Button {
-            onCompact()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.down.right.and.arrow.up.left")
-                    .font(.system(size: 11))
-                Text("压缩当前会话上下文")
-                    .font(.system(size: 12))
-                Spacer()
-                Text(verbatim: "/compact")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private var metadataSection: some View {
@@ -965,9 +1078,18 @@ private struct AgentSessionInfoPopover: View {
                                 .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(.tertiary)
                         }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(
+                            Color.primary.opacity(isToolsHovered ? 0.06 : 0),
+                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.horizontal, -6)
+                    .padding(.vertical, -3)
+                    .onHover { isToolsHovered = $0 }
 
                     if isToolsExpanded {
                         Text(verbatim: toolNames.joined(separator: ", "))
@@ -1030,8 +1152,12 @@ private struct AgentSessionInfoPopover: View {
         copyValue: String,
         monospaced: Bool
     ) -> some View {
-        let isCopied = copiedFieldID == id
-        return Button {
+        CopyableMetaRow(
+            title: title,
+            display: display,
+            monospaced: monospaced,
+            isCopied: copiedFieldID == id
+        ) {
             onCopy(copyValue)
             copiedFieldID = id
             copyFeedbackTask?.cancel()
@@ -1042,7 +1168,100 @@ private struct AgentSessionInfoPopover: View {
                     copiedFieldID = nil
                 }
             }
-        } label: {
+        }
+    }
+
+    private static func formatExactTokens(_ count: Int) -> String {
+        count.formatted(.number.grouping(.automatic))
+    }
+
+    private static func approvalLabel(for mode: String) -> String {
+        switch mode {
+        case "auto": String(localized: "自动审批")
+        case "manual": String(localized: "手动确认")
+        default: mode
+        }
+    }
+}
+
+/// 弹窗内的全宽「压缩当前会话上下文」圆角按钮：支持悬停高亮、接近阈值强调与压缩中禁用态。
+private struct CompactContextButton: View {
+    let isCompacting: Bool
+    let isDisabled: Bool
+    let isEmphasized: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    private var fillColor: Color {
+        if isDisabled || isCompacting {
+            return Color.primary.opacity(0.04)
+        }
+        if isEmphasized {
+            return Color.orange.opacity(isHovered ? 0.2 : 0.13)
+        }
+        return Color.primary.opacity(isHovered ? 0.1 : 0.055)
+    }
+
+    private var borderColor: Color {
+        if isEmphasized && !isDisabled && !isCompacting {
+            return Color.orange.opacity(0.35)
+        }
+        return Color.primary.opacity(0.1)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if isCompacting {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("正在压缩上下文…")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                } else {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(isEmphasized ? Color.orange : Color.secondary)
+                    Text("压缩当前会话上下文")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(isEmphasized ? Color.orange : Color.primary)
+                    Spacer()
+                    Text(verbatim: "/compact")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(fillColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: 0.75)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled || isCompacting)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+}
+
+/// 元信息区可点击复制的行：悬停时显示极轻的圆角浅底，不改变左右对齐。
+private struct CopyableMetaRow: View {
+    let title: LocalizedStringKey
+    let display: String
+    let monospaced: Bool
+    let isCopied: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 11))
@@ -1056,23 +1275,20 @@ private struct AgentSessionInfoPopover: View {
                     .truncationMode(.middle)
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 10))
-                    .foregroundStyle(isCopied ? Color.green : Color.secondary.opacity(0.65))
+                    .foregroundStyle(isCopied ? Color.green : Color.secondary.opacity(isHovered ? 0.9 : 0.65))
             }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(
+                Color.primary.opacity(isHovered ? 0.06 : 0),
+                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.horizontal, -6)
+        .padding(.vertical, -3)
+        .onHover { isHovered = $0 }
         .help("点击复制")
-    }
-
-    private static func formatExactTokens(_ count: Int) -> String {
-        count.formatted(.number.grouping(.automatic))
-    }
-
-    private static func approvalLabel(for mode: String) -> String {
-        switch mode {
-        case "auto": String(localized: "自动审批")
-        case "manual": String(localized: "手动确认")
-        default: mode
-        }
     }
 }

@@ -1221,12 +1221,18 @@ final class LauncherViewModel: ObservableObject {
                 tokensAfter: compaction.tokensAfter,
                 reason: compaction.reason
             )
+            agentSession?.recordAutoCompaction(compaction)
             syncActiveSession()
-        case .turnDone(let steps, let stopReason, let usage):
+        case .turnDone(let steps, let stopReason, let usage, let context):
             agentReasoningBuffer.flush()
             agentTextBuffer.flush()
             agentSession?.pendingApproval = nil
-            agentSession?.recordTurnDone(steps: steps, stopReason: stopReason, usage: usage)
+            agentSession?.recordTurnDone(
+                steps: steps,
+                stopReason: stopReason,
+                usage: usage,
+                context: context
+            )
             agentSession?.lastTurn.state = .finished
             syncActiveSession()
         case .turnCancelled:
@@ -1394,6 +1400,36 @@ final class LauncherViewModel: ObservableObject {
             return String(format: "%.1fk", kilo)
         }
         return "\(tokens)"
+    }
+
+    /// 将模型上下文窗口上限格式化为易读简写（如 `1048576` → `1M`，`131072`/`128000` → `128k`，`200000` → `200k`）。
+    static func formatContextWindow(_ tokens: Int) -> String {
+        if tokens > 0 && tokens % 1_048_576 == 0 {
+            return "\(tokens / 1_048_576)M"
+        }
+        if tokens > 0 && tokens % 1_000_000 == 0 {
+            return "\(tokens / 1_000_000)M"
+        }
+        if tokens >= 1_000_000 {
+            return String(format: "%.1fM", Double(tokens) / 1_000_000.0)
+        }
+        if tokens >= 16_384 && tokens % 1024 == 0 {
+            return "\(tokens / 1024)k"
+        }
+        if tokens >= 1000 && tokens % 1000 == 0 {
+            return "\(tokens / 1000)k"
+        }
+        return formatTokenCount(tokens)
+    }
+
+    /// 上下文窗口占比格式化：小于 10% 且非零时保留 1 位小数（避免大窗口下 `0.65%` 粗略四舍五入），其余显示整数百分比。
+    static func formatContextUsagePercent(_ ratio: Double) -> String {
+        let clamped = min(max(ratio, 0), 1)
+        let percent = clamped * 100
+        if percent > 0 && percent < 10 {
+            return String(format: "%.1f%%", percent)
+        }
+        return "\(Int(percent.rounded()))%"
     }
 
     // MARK: - 打开与检索辅助

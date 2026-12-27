@@ -119,6 +119,8 @@ struct QuickAISession: Equatable, Sendable {
         var lastTurnStopReason: String?
         /// 会话累计用量（来自 `GET /v1/sessions/{id}`，或在每轮结束时先本地累加再由云端校准）。
         var sessionUsage: AgentTokenUsage?
+        /// 当前活跃上下文窗口占用估算（来自 `GET /v1/sessions/{id}`、SSE `turn_done` 与 `/compact`）。
+        var contextStatus: AgentContextStatus?
 
         /// 标题栏胶囊优先展示会话累计用量（与弹窗默认口径一致），尚未获取到累计用量时回退到最近一轮用量。
         var displayUsage: AgentTokenUsage? {
@@ -347,6 +349,9 @@ struct QuickAISession: Equatable, Sendable {
         info.prefixHash = detail.prefixHash
         info.toolNames = detail.toolNames
         info.sessionUsage = detail.usage
+        if let context = detail.context {
+            info.contextStatus = context
+        }
         agentInfo = info
     }
 
@@ -361,8 +366,13 @@ struct QuickAISession: Equatable, Sendable {
         agentInfo = info
     }
 
-    /// 记录轮次完成时的本轮用量、步数与结束原因，并先在本地累加到会话累计用量。
-    mutating func recordTurnDone(steps: Int, stopReason: String, usage: AgentTokenUsage) {
+    /// 记录轮次完成时的本轮用量、步数、结束原因与最新上下文窗口占用，并先在本地累加到会话累计用量。
+    mutating func recordTurnDone(
+        steps: Int,
+        stopReason: String,
+        usage: AgentTokenUsage,
+        context: AgentContextStatus?
+    ) {
         guard mode == .agent else { return }
         var info = agentInfo ?? AgentSessionInfo()
         info.lastTurnUsage = usage
@@ -373,16 +383,42 @@ struct QuickAISession: Equatable, Sendable {
         } else {
             info.sessionUsage = usage
         }
+        if let context {
+            info.contextStatus = context
+        }
         agentInfo = info
     }
 
-    /// 记录手动上下文压缩后更新的 `prefixHash`。
+    /// 记录自动上下文压缩事件后先本地同步估算上下文占用（本轮结束后仍以 `turn_done.context` 为准）。
+    mutating func recordAutoCompaction(_ event: AgentCompactionEvent) {
+        guard mode == .agent, event.status == "compacted" else { return }
+        guard var info = agentInfo, let existing = info.contextStatus, existing.window > 0 else { return }
+        let ratio = (Double(event.tokensAfter) / Double(existing.window) * 10_000).rounded() / 10_000
+        info.contextStatus = AgentContextStatus(
+            tokens: event.tokensAfter,
+            window: existing.window,
+            compactThreshold: existing.compactThreshold,
+            usageRatio: ratio
+        )
+        agentInfo = info
+    }
+
+    /// 记录手动上下文压缩后更新的 `prefixHash` 与最新上下文窗口占用。
     mutating func recordCompaction(_ result: AgentCompactResult) {
         guard mode == .agent else { return }
-        guard !result.prefixHash.isEmpty else { return }
         var info = agentInfo ?? AgentSessionInfo()
-        info.prefixHash = result.prefixHash
-        agentInfo = info
+        var changed = false
+        if !result.prefixHash.isEmpty {
+            info.prefixHash = result.prefixHash
+            changed = true
+        }
+        if let context = result.context {
+            info.contextStatus = context
+            changed = true
+        }
+        if changed {
+            agentInfo = info
+        }
     }
 
     /// 最后一轮之前、随最后一轮的提问发给模型的问答：只含有可见回答的轮次（输出到一半失败的部分回答也算），

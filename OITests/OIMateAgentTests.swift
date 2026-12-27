@@ -131,16 +131,30 @@ final class OIMateAgentTests: XCTestCase {
             .compaction(AgentCompactionEvent(status: "compacted", tokensBefore: 18200, tokensAfter: 3100, reason: ""))
         )
 
-        let done = OIMateClient.parseSSEFrame(
+        let doneWithoutContext = OIMateClient.parseSSEFrame(
             eventName: "turn_done",
             dataLine: #"{"steps":2,"stop_reason":"end_turn","usage":{"uncached_input_tokens":100,"cache_read_tokens":200,"cache_write_tokens":0,"output_tokens":30,"prompt_tokens":300,"cache_hit_rate":0.6667}}"#
         )
-        if case .turnDone(let steps, let stopReason, let usage)? = done {
+        if case .turnDone(let steps, let stopReason, let usage, let context)? = doneWithoutContext {
             XCTAssertEqual(steps, 2)
             XCTAssertEqual(stopReason, "end_turn")
             XCTAssertEqual(usage.promptTokens, 300)
+            XCTAssertNil(context)
         } else {
-            XCTFail("Expected turnDone event")
+            XCTFail("Expected turnDone event without context")
+        }
+
+        let doneWithContext = OIMateClient.parseSSEFrame(
+            eventName: "turn_done",
+            dataLine: #"{"steps":2,"stop_reason":"end_turn","usage":{"uncached_input_tokens":100,"cache_read_tokens":200,"cache_write_tokens":0,"output_tokens":30,"prompt_tokens":300,"cache_hit_rate":0.6667},"context":{"tokens":6842,"window":1048576,"compact_threshold":0.8,"usage_ratio":0.0065}}"#
+        )
+        if case .turnDone(_, _, _, let context)? = doneWithContext {
+            XCTAssertEqual(
+                context,
+                AgentContextStatus(tokens: 6842, window: 1_048_576, compactThreshold: 0.8, usageRatio: 0.0065)
+            )
+        } else {
+            XCTFail("Expected turnDone event with context")
         }
 
         let cancelled = OIMateClient.parseSSEFrame(
@@ -205,7 +219,7 @@ final class OIMateAgentTests: XCTestCase {
         stubAgent.streamEventsQueue = [[
             .turnStart(sessionID: "sess-1", turnID: "t1", mode: "agent", approvalMode: "auto"),
             .textDelta("Agent 回答"),
-            .turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage),
+            .turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage, context: nil),
         ]]
         viewModel.query = "Agent 问题"
         await viewModel.startQuickAI()?.value
@@ -238,12 +252,12 @@ final class OIMateAgentTests: XCTestCase {
             [
                 .turnStart(sessionID: "sess-persist", turnID: "t1", mode: "agent", approvalMode: "auto"),
                 .textDelta("第一轮回答"),
-                .turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage),
+                .turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage, context: nil),
             ],
             [
                 .turnStart(sessionID: "sess-persist", turnID: "t2", mode: "agent", approvalMode: "auto"),
                 .textDelta("第二轮回答"),
-                .turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage),
+                .turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage, context: nil),
             ],
         ]
         stubAgent.sessionDetails["sess-persist"] = AgentSessionDetail(
@@ -310,7 +324,7 @@ final class OIMateAgentTests: XCTestCase {
         stubAgent.streamEventsQueue = [[
             .turnStart(sessionID: "sess-new", turnID: "t1", mode: "agent", approvalMode: "auto"),
             .textDelta("重建后成功"),
-            .turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage),
+            .turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage, context: nil),
         ]]
 
         var settings = makeConfiguredSettings()
@@ -396,7 +410,7 @@ final class OIMateAgentTests: XCTestCase {
             )
         ))
         continuation?.yield(.textDelta("已清理完成"))
-        continuation?.yield(.turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage))
+        continuation?.yield(.turnDone(steps: 1, stopReason: "end_turn", usage: Self.sampleUsage, context: nil))
         continuation?.finish()
         await task?.value
 
@@ -532,16 +546,40 @@ final class OIMateAgentTests: XCTestCase {
             promptTokens: 3200,
             cacheHitRate: 2100.0 / 3200.0
         )
+        let contextAfterTurn1 = AgentContextStatus(
+            tokens: 6842,
+            window: 1_048_576,
+            compactThreshold: 0.8,
+            usageRatio: 0.0065
+        )
+        let contextAfterTurn2 = AgentContextStatus(
+            tokens: 18_200,
+            window: 1_048_576,
+            compactThreshold: 0.8,
+            usageRatio: 0.0174
+        )
+        let contextAfterRefresh = AgentContextStatus(
+            tokens: 19_000,
+            window: 1_048_576,
+            compactThreshold: 0.8,
+            usageRatio: 0.0181
+        )
+        let contextAfterCompact = AgentContextStatus(
+            tokens: 3100,
+            window: 1_048_576,
+            compactThreshold: 0.8,
+            usageRatio: 0.003
+        )
         stubAgent.streamEventsQueue = [
             [
                 .turnStart(sessionID: "sess-metrics", turnID: "t1", mode: "agent", approvalMode: "manual"),
                 .textDelta("第一轮"),
-                .turnDone(steps: 2, stopReason: "end_turn", usage: turn1Usage),
+                .turnDone(steps: 2, stopReason: "end_turn", usage: turn1Usage, context: contextAfterTurn1),
             ],
             [
                 .turnStart(sessionID: "sess-metrics", turnID: "t2", mode: "agent", approvalMode: "manual"),
                 .textDelta("第二轮"),
-                .turnDone(steps: 3, stopReason: "end_turn", usage: turn2Usage),
+                .turnDone(steps: 3, stopReason: "end_turn", usage: turn2Usage, context: contextAfterTurn2),
             ],
         ]
         stubAgent.sessionDetails["sess-metrics"] = AgentSessionDetail(
@@ -557,6 +595,7 @@ final class OIMateAgentTests: XCTestCase {
             approvalMode: "manual",
             toolNames: ["shell", "read_file", "write_file"],
             usage: serverAuthoritativeUsage,
+            context: contextAfterRefresh,
             turns: []
         )
         stubAgent.compactResult = AgentCompactResult(
@@ -567,7 +606,8 @@ final class OIMateAgentTests: XCTestCase {
             reason: "",
             notShorter: false,
             warnings: [],
-            prefixHash: "compacted999"
+            prefixHash: "compacted999",
+            context: contextAfterCompact
         )
 
         let settingsStore = MemoryAppSettingsStore(initial: makeConfiguredSettings())
@@ -596,6 +636,7 @@ final class OIMateAgentTests: XCTestCase {
         XCTAssertEqual(infoAfterTurn1.lastTurnUsage, turn1Usage)
         XCTAssertEqual(infoAfterTurn1.sessionUsage, turn1Usage)
         XCTAssertEqual(infoAfterTurn1.displayUsage, turn1Usage)
+        XCTAssertEqual(infoAfterTurn1.contextStatus, contextAfterTurn1)
         XCTAssertEqual(infoAfterTurn1.lastTurnSteps, 2)
         XCTAssertEqual(infoAfterTurn1.lastTurnStopReason, "end_turn")
 
@@ -607,6 +648,7 @@ final class OIMateAgentTests: XCTestCase {
         XCTAssertEqual(infoAfterTurn2.lastTurnUsage, turn2Usage)
         XCTAssertEqual(infoAfterTurn2.sessionUsage, turn1Usage.adding(turn2Usage))
         XCTAssertEqual(infoAfterTurn2.displayUsage, turn1Usage.adding(turn2Usage))
+        XCTAssertEqual(infoAfterTurn2.contextStatus, contextAfterTurn2)
         XCTAssertEqual(infoAfterTurn2.lastTurnSteps, 3)
 
         // 手动刷新详情：以云端累计用量与元信息为准，同时保留最近一轮统计
@@ -617,13 +659,15 @@ final class OIMateAgentTests: XCTestCase {
         XCTAssertEqual(infoAfterRefresh.toolNames, ["shell", "read_file", "write_file"])
         XCTAssertEqual(infoAfterRefresh.sessionUsage, serverAuthoritativeUsage)
         XCTAssertEqual(infoAfterRefresh.displayUsage, serverAuthoritativeUsage)
+        XCTAssertEqual(infoAfterRefresh.contextStatus, contextAfterRefresh)
         XCTAssertEqual(infoAfterRefresh.lastTurnUsage, turn2Usage)
         XCTAssertFalse(viewModel.isRefreshingAgentSessionInfo)
         XCTAssertNil(viewModel.agentSessionInfoError)
 
-        // 手动压缩后更新 prefixHash
+        // 手动压缩后更新 prefixHash 与最新上下文窗口占用
         await viewModel.compactCurrentAgentSession()?.value
         XCTAssertEqual(viewModel.quickAISession?.agentInfo?.prefixHash, "compacted999")
+        XCTAssertEqual(viewModel.quickAISession?.agentInfo?.contextStatus, contextAfterCompact)
     }
 
     func testAgentHistorySelectionPopulatesSessionUsageAndMetadata() async throws {
@@ -681,6 +725,14 @@ final class OIMateAgentTests: XCTestCase {
         XCTAssertEqual(LauncherViewModel.formatTokenCount(512), "512")
         XCTAssertEqual(LauncherViewModel.formatTokenCount(18_200), "18.2k")
         XCTAssertEqual(LauncherViewModel.formatTokenCount(1_250_000), "1.25M")
+        XCTAssertEqual(LauncherViewModel.formatContextWindow(1_048_576), "1M")
+        XCTAssertEqual(LauncherViewModel.formatContextWindow(131_072), "128k")
+        XCTAssertEqual(LauncherViewModel.formatContextWindow(200_000), "200k")
+        XCTAssertEqual(LauncherViewModel.formatContextUsagePercent(0), "0%")
+        XCTAssertEqual(LauncherViewModel.formatContextUsagePercent(0.0065), "0.7%")
+        XCTAssertEqual(LauncherViewModel.formatContextUsagePercent(0.334), "33%")
+        let tinyContext = AgentContextStatus(tokens: 20, window: 1_048_576, compactThreshold: 0.8, usageRatio: 0)
+        XCTAssertGreaterThan(tinyContext.effectiveUsageRatio, 0)
     }
 
     // MARK: - 设置页与持久化

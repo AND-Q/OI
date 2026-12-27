@@ -621,12 +621,14 @@ private struct AgentEndpointCheckRows: View {
             let approvalLabel = health.approvalMode == "manual"
                 ? String(localized: "手动确认")
                 : String(localized: "自动审批")
-            Label(
-                "连接成功 · \(health.model) · \(health.toolsCount) 个工具 · 默认\(approvalLabel)",
-                systemImage: "checkmark.circle.fill"
-            )
-            .font(.footnote)
-            .foregroundStyle(.green)
+            let summary: LocalizedStringKey = if let window = health.contextWindow, window > 0 {
+                "连接成功 · \(health.model) · \(LauncherViewModel.formatContextWindow(window)) 上下文 · \(health.toolsCount) 个工具 · 默认\(approvalLabel)"
+            } else {
+                "连接成功 · \(health.model) · \(health.toolsCount) 个工具 · 默认\(approvalLabel)"
+            }
+            Label(summary, systemImage: "checkmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(.green)
         case .failed(let reason):
             Label("连接失败：\(reason)", systemImage: "xmark.circle.fill")
                 .font(.footnote)

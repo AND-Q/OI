@@ -7,6 +7,47 @@ struct AgentHealth: Sendable, Equatable {
     let workspace: String
     let approvalMode: String
     let toolsCount: Int
+    let contextWindow: Int?
+    let compactThreshold: Double?
+
+    init(
+        status: String,
+        model: String,
+        workspace: String,
+        approvalMode: String,
+        toolsCount: Int,
+        contextWindow: Int? = nil,
+        compactThreshold: Double? = nil
+    ) {
+        self.status = status
+        self.model = model
+        self.workspace = workspace
+        self.approvalMode = approvalMode
+        self.toolsCount = toolsCount
+        self.contextWindow = contextWindow
+        self.compactThreshold = compactThreshold
+    }
+}
+
+/// OIMate 当前活跃上下文窗口占用估算（与服务端自动压缩、`/compact` 同口径）。
+struct AgentContextStatus: Sendable, Equatable {
+    let tokens: Int
+    let window: Int
+    let compactThreshold: Double
+    let usageRatio: Double
+
+    /// 窗口上限大于 0 时视为有效状态。
+    var isValid: Bool {
+        window > 0
+    }
+
+    /// 归一化占比：服务端四舍五入为 0 但实际 `tokens > 0`（如 1M 窗口下的极小占用）时回退实时比值。
+    var effectiveUsageRatio: Double {
+        guard window > 0 else { return 0 }
+        if usageRatio > 0 { return min(usageRatio, 1) }
+        guard tokens > 0 else { return 0 }
+        return min(Double(tokens) / Double(window), 1)
+    }
 }
 
 /// OIMate 归一化 Token 用量统计。
@@ -109,7 +150,40 @@ struct AgentSessionDetail: Sendable, Equatable {
     let approvalMode: String
     let toolNames: [String]
     let usage: AgentTokenUsage
+    let context: AgentContextStatus?
     let turns: [AgentTurnHistoryItem]
+
+    init(
+        sessionID: String,
+        mode: String,
+        channel: String?,
+        sessionKind: String,
+        workspace: String,
+        model: String,
+        createdAt: String,
+        updatedAt: String,
+        prefixHash: String,
+        approvalMode: String,
+        toolNames: [String],
+        usage: AgentTokenUsage,
+        context: AgentContextStatus? = nil,
+        turns: [AgentTurnHistoryItem]
+    ) {
+        self.sessionID = sessionID
+        self.mode = mode
+        self.channel = channel
+        self.sessionKind = sessionKind
+        self.workspace = workspace
+        self.model = model
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.prefixHash = prefixHash
+        self.approvalMode = approvalMode
+        self.toolNames = toolNames
+        self.usage = usage
+        self.context = context
+        self.turns = turns
+    }
 }
 
 /// 手动触发上下文压缩的响应（`POST /v1/sessions/{session_id}/compact`）。
@@ -122,6 +196,29 @@ struct AgentCompactResult: Sendable, Equatable {
     let notShorter: Bool
     let warnings: [String]
     let prefixHash: String
+    let context: AgentContextStatus?
+
+    init(
+        sessionID: String,
+        status: String,
+        tokensBefore: Int,
+        tokensAfter: Int,
+        reason: String,
+        notShorter: Bool,
+        warnings: [String],
+        prefixHash: String,
+        context: AgentContextStatus? = nil
+    ) {
+        self.sessionID = sessionID
+        self.status = status
+        self.tokensBefore = tokensBefore
+        self.tokensAfter = tokensAfter
+        self.reason = reason
+        self.notShorter = notShorter
+        self.warnings = warnings
+        self.prefixHash = prefixHash
+        self.context = context
+    }
 }
 
 /// Gatekeeper 挂起等待人工审批的工具调用请求（SSE `approval_required`）。
@@ -179,7 +276,7 @@ enum AgentStreamEvent: Sendable, Equatable {
     case toolApproval(AgentToolApprovalEvent)
     case toolFinish(AgentToolFinishEvent)
     case compaction(AgentCompactionEvent)
-    case turnDone(steps: Int, stopReason: String, usage: AgentTokenUsage)
+    case turnDone(steps: Int, stopReason: String, usage: AgentTokenUsage, context: AgentContextStatus?)
     case turnCancelled(sessionID: String, turnID: String)
     case error(code: String, message: String)
 }

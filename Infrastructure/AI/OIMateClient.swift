@@ -31,7 +31,9 @@ struct OIMateClient: AgentServicing {
             model: payload.model,
             workspace: payload.workspace,
             approvalMode: payload.approvalMode,
-            toolsCount: payload.toolsCount
+            toolsCount: payload.toolsCount,
+            contextWindow: payload.contextWindow,
+            compactThreshold: payload.compactThreshold
         )
     }
 
@@ -135,6 +137,7 @@ struct OIMateClient: AgentServicing {
             approvalMode: payload.approvalMode,
             toolNames: payload.toolNames,
             usage: payload.usage.domainValue,
+            context: payload.context?.domainValue,
             turns: payload.turns.map { turn in
                 AgentTurnHistoryItem(
                     sequence: turn.sequence,
@@ -270,7 +273,8 @@ struct OIMateClient: AgentServicing {
             reason: payload.reason,
             notShorter: payload.notShorter,
             warnings: payload.warnings,
-            prefixHash: payload.prefixHash
+            prefixHash: payload.prefixHash,
+            context: payload.context?.domainValue
         )
     }
 
@@ -435,7 +439,12 @@ struct OIMateClient: AgentServicing {
             )
         case "turn_done":
             guard let payload = try? decoder.decode(TurnDoneEventPayload.self, from: data) else { return nil }
-            return .turnDone(steps: payload.steps, stopReason: payload.stopReason, usage: payload.usage.domainValue)
+            return .turnDone(
+                steps: payload.steps,
+                stopReason: payload.stopReason,
+                usage: payload.usage.domainValue,
+                context: payload.context?.domainValue
+            )
         case "turn_cancelled":
             guard let payload = try? decoder.decode(TurnCancelledEventPayload.self, from: data) else { return nil }
             return .turnCancelled(sessionID: payload.sessionID, turnID: payload.turnID)
@@ -523,6 +532,8 @@ private struct HealthPayload: Decodable {
     let workspace: String
     let approvalMode: String
     let toolsCount: Int
+    let contextWindow: Int?
+    let compactThreshold: Double?
 
     private enum CodingKeys: String, CodingKey {
         case status
@@ -530,6 +541,31 @@ private struct HealthPayload: Decodable {
         case workspace
         case approvalMode = "approval_mode"
         case toolsCount = "tools_count"
+        case contextWindow = "context_window"
+        case compactThreshold = "compact_threshold"
+    }
+}
+
+private struct ContextStatusPayload: Decodable {
+    let tokens: Int
+    let window: Int
+    let compactThreshold: Double
+    let usageRatio: Double
+
+    private enum CodingKeys: String, CodingKey {
+        case tokens
+        case window
+        case compactThreshold = "compact_threshold"
+        case usageRatio = "usage_ratio"
+    }
+
+    var domainValue: AgentContextStatus {
+        AgentContextStatus(
+            tokens: tokens,
+            window: window,
+            compactThreshold: compactThreshold,
+            usageRatio: usageRatio
+        )
     }
 }
 
@@ -661,6 +697,7 @@ private struct SessionDetailPayload: Decodable {
     let approvalMode: String
     let toolNames: [String]
     let usage: UsagePayload
+    let context: ContextStatusPayload?
     let turns: [TurnItem]
 
     private enum CodingKeys: String, CodingKey {
@@ -676,6 +713,7 @@ private struct SessionDetailPayload: Decodable {
         case approvalMode = "approval_mode"
         case toolNames = "tool_names"
         case usage
+        case context
         case turns
     }
 }
@@ -689,6 +727,7 @@ private struct CompactSessionPayload: Decodable {
     let notShorter: Bool
     let warnings: [String]
     let prefixHash: String
+    let context: ContextStatusPayload?
 
     private enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
@@ -699,6 +738,7 @@ private struct CompactSessionPayload: Decodable {
         case notShorter = "not_shorter"
         case warnings
         case prefixHash = "prefix_hash"
+        case context
     }
 }
 
@@ -812,11 +852,13 @@ private struct TurnDoneEventPayload: Decodable {
     let steps: Int
     let stopReason: String
     let usage: UsagePayload
+    let context: ContextStatusPayload?
 
     private enum CodingKeys: String, CodingKey {
         case steps
         case stopReason = "stop_reason"
         case usage
+        case context
     }
 }
 
