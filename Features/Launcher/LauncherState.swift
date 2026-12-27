@@ -106,6 +106,41 @@ struct QuickAISession: Equatable, Sendable {
         }
     }
 
+    /// Agent 云端会话的上下文用量、缓存命中与环境元信息（仅 Agent 模式使用）。
+    struct AgentSessionInfo: Equatable, Sendable {
+        var workspace = ""
+        var approvalMode = ""
+        var prefixHash = ""
+        var toolNames: [String] = []
+        /// 最近一轮结束时的用量（来自 SSE `turn_done`）。
+        var lastTurnUsage: AgentTokenUsage?
+        /// 最近一轮的执行步数与停止原因（来自 SSE `turn_done`）。
+        var lastTurnSteps: Int?
+        var lastTurnStopReason: String?
+        /// 会话累计用量（来自 `GET /v1/sessions/{id}`，或在每轮结束时先本地累加再由云端校准）。
+        var sessionUsage: AgentTokenUsage?
+
+        /// 标题栏胶囊优先展示会话累计用量（与弹窗默认口径一致），尚未获取到累计用量时回退到最近一轮用量。
+        var displayUsage: AgentTokenUsage? {
+            if let sessionUsage, sessionUsage.hasAnyTokens {
+                return sessionUsage
+            }
+            if let lastTurnUsage, lastTurnUsage.hasAnyTokens {
+                return lastTurnUsage
+            }
+            return nil
+        }
+
+        /// 是否已获取到任意会话元信息或用量数据。
+        var hasMetadata: Bool {
+            !workspace.isEmpty
+                || !approvalMode.isEmpty
+                || !prefixHash.isEmpty
+                || !toolNames.isEmpty
+                || lastTurnStopReason?.isEmpty == false
+        }
+    }
+
     private(set) var turns: [Turn]
     /// 所属模式：Chat 直连大模型，或 Agent 云端 OIMate。
     let mode: QuickAIMode
@@ -113,6 +148,8 @@ struct QuickAISession: Equatable, Sendable {
     var modelName: String
     /// Agent 模式绑定的云端 `session_id`；Chat 模式为 nil。
     var remoteSessionID: String?
+    /// Agent 模式的上下文用量、缓存与环境元信息；Chat 模式为 nil。
+    var agentInfo: AgentSessionInfo?
     /// `Cmd+C` 复制后在追问框右端给出反馈；显示一会儿后、回答继续增长或开始新的一轮时复位。
     var isAnswerCopied = false
     /// Agent 模式当前挂起等待人工审批的请求。
@@ -126,12 +163,14 @@ struct QuickAISession: Equatable, Sendable {
         question: String,
         modelName: String = "",
         mode: QuickAIMode = .chat,
-        remoteSessionID: String? = nil
+        remoteSessionID: String? = nil,
+        agentInfo: AgentSessionInfo? = nil
     ) {
         turns = [Turn(question: question)]
         self.mode = mode
         self.modelName = modelName
         self.remoteSessionID = remoteSessionID
+        self.agentInfo = mode == .agent ? (agentInfo ?? AgentSessionInfo()) : nil
     }
 
     /// 从云端会话详情恢复 Agent 历史轮次。
@@ -139,12 +178,14 @@ struct QuickAISession: Equatable, Sendable {
         mode: QuickAIMode,
         modelName: String,
         remoteSessionID: String?,
-        turns: [Turn]
+        turns: [Turn],
+        agentInfo: AgentSessionInfo? = nil
     ) {
         self.mode = mode
         self.modelName = modelName
         self.remoteSessionID = remoteSessionID
         self.turns = turns
+        self.agentInfo = mode == .agent ? (agentInfo ?? AgentSessionInfo()) : nil
     }
 
     /// 最后一轮：流式增量写入这一轮，重试也只重来这一轮。
@@ -276,6 +317,72 @@ struct QuickAISession: Equatable, Sendable {
         }
         turns[turns.count - 1].isCancelled = true
         turns[turns.count - 1].state = .finished
+    }
+
+    /// 同步新建云端会话返回的环境元信息（404 重建会话时同步清空旧用量）。
+    mutating func applySessionCreated(_ created: AgentSessionCreated) {
+        guard mode == .agent else { return }
+        remoteSessionID = created.sessionID
+        if !created.model.isEmpty {
+            modelName = created.model
+        }
+        agentInfo = AgentSessionInfo(
+            workspace: created.workspace,
+            approvalMode: created.approvalMode,
+            prefixHash: created.prefixHash,
+            toolNames: created.toolNames
+        )
+    }
+
+    /// 同步 `GET /v1/sessions/{id}` 返回的累计用量与会话元信息，同时保留本轮实时统计。
+    mutating func applySessionDetail(_ detail: AgentSessionDetail) {
+        guard mode == .agent else { return }
+        remoteSessionID = detail.sessionID
+        if !detail.model.isEmpty {
+            modelName = detail.model
+        }
+        var info = agentInfo ?? AgentSessionInfo()
+        info.workspace = detail.workspace
+        info.approvalMode = detail.approvalMode
+        info.prefixHash = detail.prefixHash
+        info.toolNames = detail.toolNames
+        info.sessionUsage = detail.usage
+        agentInfo = info
+    }
+
+    /// 记录轮次开始时服务端生效的审批模式。
+    mutating func recordTurnStart(sessionID: String, approvalMode: String) {
+        guard mode == .agent else { return }
+        remoteSessionID = sessionID
+        var info = agentInfo ?? AgentSessionInfo()
+        if !approvalMode.isEmpty {
+            info.approvalMode = approvalMode
+        }
+        agentInfo = info
+    }
+
+    /// 记录轮次完成时的本轮用量、步数与结束原因，并先在本地累加到会话累计用量。
+    mutating func recordTurnDone(steps: Int, stopReason: String, usage: AgentTokenUsage) {
+        guard mode == .agent else { return }
+        var info = agentInfo ?? AgentSessionInfo()
+        info.lastTurnUsage = usage
+        info.lastTurnSteps = steps
+        info.lastTurnStopReason = stopReason
+        if let existing = info.sessionUsage {
+            info.sessionUsage = existing.adding(usage)
+        } else {
+            info.sessionUsage = usage
+        }
+        agentInfo = info
+    }
+
+    /// 记录手动上下文压缩后更新的 `prefixHash`。
+    mutating func recordCompaction(_ result: AgentCompactResult) {
+        guard mode == .agent else { return }
+        guard !result.prefixHash.isEmpty else { return }
+        var info = agentInfo ?? AgentSessionInfo()
+        info.prefixHash = result.prefixHash
+        agentInfo = info
     }
 
     /// 最后一轮之前、随最后一轮的提问发给模型的问答：只含有可见回答的轮次（输出到一半失败的部分回答也算），

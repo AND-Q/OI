@@ -12,6 +12,7 @@ struct LauncherView: View {
     let onCopy: (String) -> Void
 
     @State private var isAgentHistoryPresented = false
+    @State private var isAgentSessionInfoPresented = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -100,6 +101,17 @@ struct LauncherView: View {
         .onChange(of: viewModel.query.isEmpty) { _, isEmpty in
             if !isEmpty && isAgentHistoryPresented {
                 isAgentHistoryPresented = false
+            }
+        }
+        .onChange(of: viewModel.quickAIMode) { _, mode in
+            if mode != .agent {
+                isAgentSessionInfoPresented = false
+                isAgentHistoryPresented = false
+            }
+        }
+        .onChange(of: viewModel.quickAISession == nil) { _, isNil in
+            if isNil {
+                isAgentSessionInfoPresented = false
             }
         }
         .onAppear { viewModel.requestFocus() }
@@ -191,9 +203,10 @@ struct LauncherView: View {
     }
 
     /// Quick AI 提问之后的标题栏：
-    /// 左边 `‹` 返回搜索；中间为模式切换（Chat / Agent）与模型名；右边为 Agent 历史会话菜单（Agent 模式）与「新对话（⌘N）」。
+    /// 左边 `‹` 返回搜索；中间为模式切换（Chat / Agent）与模型名；右边为 Agent 上下文/用量胶囊、历史会话菜单（Agent 模式）与「新对话（⌘N）」。
     private func quickAIHeader(session: QuickAISession) -> some View {
-        ZStack {
+        let showsAgentActions = viewModel.isAgentModeSupported && viewModel.quickAIMode == .agent
+        return ZStack {
             HStack(spacing: 8) {
                 if viewModel.isAgentModeSupported {
                     QuickAIModeSwitch(
@@ -226,14 +239,15 @@ struct LauncherView: View {
                     .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 82)
+            .padding(.horizontal, showsAgentActions ? 164 : 82)
 
             HStack(spacing: 4) {
                 QuickAIHeaderButton(systemImage: "chevron.left", help: "返回搜索") {
                     viewModel.returnToSearch()
                 }
                 Spacer()
-                if viewModel.isAgentModeSupported, viewModel.quickAIMode == .agent {
+                if showsAgentActions {
+                    agentSessionInfoButton(session: session)
                     agentHistoryButton
                 }
                 QuickAIHeaderButton(systemImage: "square.and.pencil", help: "新对话（⌘N）") {
@@ -244,8 +258,38 @@ struct LauncherView: View {
         .padding(.horizontal, 14)
     }
 
+    private func agentSessionInfoButton(session: QuickAISession) -> some View {
+        AgentSessionInfoTrigger(
+            usage: session.agentInfo?.displayUsage,
+            isPresented: isAgentSessionInfoPresented
+        ) {
+            isAgentHistoryPresented = false
+            isAgentSessionInfoPresented.toggle()
+            if isAgentSessionInfoPresented {
+                viewModel.refreshAgentSessionInfo()
+            }
+        }
+        .popover(isPresented: $isAgentSessionInfoPresented, arrowEdge: .bottom) {
+            AgentSessionInfoPopover(
+                session: session,
+                isRefreshing: viewModel.isRefreshingAgentSessionInfo,
+                errorMessage: viewModel.agentSessionInfoError,
+                canCompact: viewModel.canCompactAgentSession,
+                onRefresh: {
+                    viewModel.refreshAgentSessionInfo()
+                },
+                onCompact: {
+                    isAgentSessionInfoPresented = false
+                    viewModel.compactCurrentAgentSession()
+                },
+                onCopy: onCopy
+            )
+        }
+    }
+
     private var agentHistoryButton: some View {
         QuickAIHeaderButton(systemImage: "clock.arrow.circlepath", help: "云端历史会话与操作") {
+            isAgentSessionInfoPresented = false
             isAgentHistoryPresented.toggle()
             if isAgentHistoryPresented {
                 viewModel.loadAgentHistorySessions()
@@ -590,5 +634,445 @@ private struct QuickAIHeaderButton: View {
         .onHover { isHovered = $0 }
         .help(help)
         .accessibilityLabel(help)
+    }
+}
+
+/// Agent 标题栏右侧的上下文与用量入口：有 Token 用量时显示紧凑胶囊（如 `18.2k · 92%`），尚无数据时显示信息图标。
+private struct AgentSessionInfoTrigger: View {
+    let usage: AgentTokenUsage?
+    let isPresented: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            if let usage, usage.hasAnyTokens {
+                let prompt = LauncherViewModel.formatTokenCount(usage.promptTokens)
+                let hitRate = Int((min(max(usage.cacheHitRate, 0), 1) * 100).rounded())
+                Text(verbatim: "\(prompt) · \(hitRate)%")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        Color.primary.opacity(isHovered || isPresented ? 0.11 : 0.055),
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
+            } else {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(isHovered || isPresented ? 0.08 : 0), in: Circle())
+                    .contentShape(Circle())
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help("上下文与会话信息")
+        .accessibilityLabel("上下文与会话信息")
+    }
+}
+
+/// Agent 当前会话的上下文用量、缓存命中率、压缩快捷操作与环境元信息弹出卡。
+private struct AgentSessionInfoPopover: View {
+    private enum UsageScope {
+        case lastTurn
+        case cumulative
+    }
+
+    let session: QuickAISession
+    let isRefreshing: Bool
+    let errorMessage: String?
+    let canCompact: Bool
+    let onRefresh: () -> Void
+    let onCompact: () -> Void
+    let onCopy: (String) -> Void
+
+    @State private var scope: UsageScope = .cumulative
+    @State private var isToolsExpanded = false
+    @State private var copiedFieldID: String?
+    @State private var copyFeedbackTask: Task<Void, Never>?
+
+    private var info: QuickAISession.AgentSessionInfo? {
+        session.agentInfo
+    }
+
+    private var hasLastTurnUsage: Bool {
+        info?.lastTurnUsage?.hasAnyTokens == true
+    }
+
+    private var hasSessionUsage: Bool {
+        info?.sessionUsage?.hasAnyTokens == true
+    }
+
+    private var showsScopePicker: Bool {
+        hasLastTurnUsage && hasSessionUsage && info?.lastTurnUsage != info?.sessionUsage
+    }
+
+    private var isShowingLastTurn: Bool {
+        if showsScopePicker {
+            return scope == .lastTurn
+        }
+        return !hasSessionUsage && hasLastTurnUsage
+    }
+
+    private var activeUsage: AgentTokenUsage? {
+        if showsScopePicker {
+            return scope == .lastTurn ? info?.lastTurnUsage : info?.sessionUsage
+        }
+        return info?.displayUsage
+    }
+
+    private var hasAnyMetadata: Bool {
+        !session.modelName.isEmpty
+            || session.remoteSessionID?.isEmpty == false
+            || info?.hasMetadata == true
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            headerRow
+            Divider()
+            usageSection
+            if canCompact {
+                Divider()
+                compactButton
+            }
+            if hasAnyMetadata {
+                Divider()
+                metadataSection
+            }
+        }
+        .frame(width: 316)
+        .onDisappear {
+            copyFeedbackTask?.cancel()
+            copyFeedbackTask = nil
+        }
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: 8) {
+            Text("上下文与会话信息")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Spacer()
+            if showsScopePicker {
+                HStack(spacing: 1) {
+                    scopePill(title: "累计", target: .cumulative)
+                    scopePill(title: "本轮", target: .lastTurn)
+                }
+                .padding(2)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+            }
+            if session.remoteSessionID != nil {
+                Button {
+                    onRefresh()
+                } label: {
+                    if isRefreshing {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .frame(width: 12, height: 12)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("刷新会话信息")
+                .disabled(isRefreshing)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+    }
+
+    private func scopePill(title: LocalizedStringKey, target: UsageScope) -> some View {
+        let isSelected = scope == target
+        return Button {
+            scope = target
+        } label: {
+            Text(title)
+                .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(isSelected ? Color.primary.opacity(0.11) : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var usageSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if session.isStreaming {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("本轮执行中，完成后更新")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let usage = activeUsage, usage.hasAnyTokens {
+                let clampedRate = min(max(usage.cacheHitRate, 0), 1)
+                let hitPercent = Int((clampedRate * 100).rounded())
+                let barColor: Color = hitPercent >= 50 ? .green : .accentColor
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("缓存命中率")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(verbatim: "\(hitPercent)%")
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(hitPercent >= 50 ? Color.green : Color.primary)
+                    }
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.08))
+                            Capsule()
+                                .fill(barColor.opacity(0.78))
+                                .frame(width: max(geometry.size.width * clampedRate, clampedRate > 0 ? 4 : 0))
+                        }
+                    }
+                    .frame(height: 4)
+                }
+
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 5) {
+                        metricRow("总输入", value: Self.formatExactTokens(usage.promptTokens))
+                        metricRow("缓存读取", value: Self.formatExactTokens(usage.cacheReadTokens))
+                        metricRow("缓存写入", value: Self.formatExactTokens(usage.cacheWriteTokens))
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    VStack(spacing: 5) {
+                        metricRow("输出", value: Self.formatExactTokens(usage.outputTokens))
+                        metricRow("未缓存输入", value: Self.formatExactTokens(usage.uncachedInputTokens))
+                        if isShowingLastTurn, let steps = info?.lastTurnSteps {
+                            metricRow("本轮步数", value: String(localized: "\(steps) 步"))
+                        } else if !session.turns.isEmpty {
+                            metricRow("对话轮次", value: String(localized: "\(session.turns.count) 轮"))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            } else if isRefreshing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在加载会话信息…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+            } else {
+                Text("完成一轮对话后显示 Token 与缓存统计")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+
+            if let errorMessage, !errorMessage.isEmpty {
+                Text(errorMessage)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+    }
+
+    private func metricRow(_ title: LocalizedStringKey, value: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(verbatim: value)
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+    }
+
+    private var compactButton: some View {
+        Button {
+            onCompact()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.system(size: 11))
+                Text("压缩当前会话上下文")
+                    .font(.system(size: 12))
+                Spacer()
+                Text(verbatim: "/compact")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var metadataSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !session.modelName.isEmpty {
+                metaRow("模型", value: session.modelName, monospaced: false)
+            }
+            if let workspace = info?.workspace, !workspace.isEmpty {
+                copyableMetaRow(
+                    id: "workspace",
+                    title: "工作区",
+                    display: workspace,
+                    copyValue: workspace,
+                    monospaced: true
+                )
+            }
+            if let approvalMode = info?.approvalMode, !approvalMode.isEmpty {
+                metaRow("审批模式", value: Self.approvalLabel(for: approvalMode), monospaced: false)
+            }
+            if let toolNames = info?.toolNames, !toolNames.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            isToolsExpanded.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("可用工具")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            Text("\(toolNames.count) 个")
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundStyle(.primary)
+                            Image(systemName: isToolsExpanded ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if isToolsExpanded {
+                        Text(verbatim: toolNames.joined(separator: ", "))
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                }
+            }
+            if let prefixHash = info?.prefixHash, !prefixHash.isEmpty {
+                copyableMetaRow(
+                    id: "prefixHash",
+                    title: "Prefix Hash",
+                    display: String(prefixHash.prefix(8)),
+                    copyValue: prefixHash,
+                    monospaced: true
+                )
+            }
+            if let sessionID = session.remoteSessionID, !sessionID.isEmpty {
+                copyableMetaRow(
+                    id: "sessionID",
+                    title: "会话 ID",
+                    display: sessionID,
+                    copyValue: sessionID,
+                    monospaced: true
+                )
+            }
+            if let stopReason = info?.lastTurnStopReason, !stopReason.isEmpty {
+                metaRow("停止原因", value: stopReason, monospaced: true)
+            }
+        }
+        .padding(12)
+    }
+
+    private func metaRow(_ title: LocalizedStringKey, value: String, monospaced: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            Spacer(minLength: 8)
+            Text(verbatim: value)
+                .font(monospaced ? .system(size: 11, design: .monospaced) : .system(size: 11))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+
+    private func copyableMetaRow(
+        id: String,
+        title: LocalizedStringKey,
+        display: String,
+        copyValue: String,
+        monospaced: Bool
+    ) -> some View {
+        let isCopied = copiedFieldID == id
+        return Button {
+            onCopy(copyValue)
+            copiedFieldID = id
+            copyFeedbackTask?.cancel()
+            copyFeedbackTask = Task {
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled else { return }
+                if copiedFieldID == id {
+                    copiedFieldID = nil
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Spacer(minLength: 8)
+                Text(verbatim: display)
+                    .font(monospaced ? .system(size: 11, design: .monospaced) : .system(size: 11))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 10))
+                    .foregroundStyle(isCopied ? Color.green : Color.secondary.opacity(0.65))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("点击复制")
+    }
+
+    private static func formatExactTokens(_ count: Int) -> String {
+        count.formatted(.number.grouping(.automatic))
+    }
+
+    private static func approvalLabel(for mode: String) -> String {
+        switch mode {
+        case "auto": String(localized: "自动审批")
+        case "manual": String(localized: "手动确认")
+        default: mode
+        }
     }
 }

@@ -17,6 +17,33 @@ struct AgentTokenUsage: Sendable, Equatable {
     let outputTokens: Int
     let promptTokens: Int
     let cacheHitRate: Double
+
+    /// 是否包含任意非零 Token 统计，用于在尚无用量时隐藏数字胶囊。
+    var hasAnyTokens: Bool {
+        promptTokens > 0
+            || outputTokens > 0
+            || cacheReadTokens > 0
+            || cacheWriteTokens > 0
+            || uncachedInputTokens > 0
+    }
+
+    /// 累加两份用量并重算缓存命中率（用于在拉取云端详情前实时更新会话累计统计）。
+    func adding(_ other: AgentTokenUsage) -> AgentTokenUsage {
+        let uncached = uncachedInputTokens + other.uncachedInputTokens
+        let cacheRead = cacheReadTokens + other.cacheReadTokens
+        let cacheWrite = cacheWriteTokens + other.cacheWriteTokens
+        let output = outputTokens + other.outputTokens
+        let prompt = promptTokens + other.promptTokens
+        let hitRate = prompt > 0 ? Double(cacheRead) / Double(prompt) : 0
+        return AgentTokenUsage(
+            uncachedInputTokens: uncached,
+            cacheReadTokens: cacheRead,
+            cacheWriteTokens: cacheWrite,
+            outputTokens: output,
+            promptTokens: prompt,
+            cacheHitRate: hitRate
+        )
+    }
 }
 
 /// 云端会话列表中的单条摘要（`GET /v1/sessions`）。

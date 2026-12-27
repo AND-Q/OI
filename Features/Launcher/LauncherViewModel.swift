@@ -61,6 +61,9 @@ final class LauncherViewModel: ObservableObject {
     @Published private(set) var agentHistorySessions: [AgentSessionSummary] = []
     @Published private(set) var isLoadingAgentHistory = false
     @Published private(set) var agentHistoryError: String?
+    /// 正在从云端刷新当前 Agent 会话的累计用量与元信息（Popover 打开或点刷新时）。
+    @Published private(set) var isRefreshingAgentSessionInfo = false
+    @Published private(set) var agentSessionInfoError: String?
 
     private let discoverApplications: DiscoverApplications
     private let launchApplication: LaunchApplication
@@ -83,6 +86,7 @@ final class LauncherViewModel: ObservableObject {
     private var pathLookupTask: Task<Void, Never>?
     private var quickAICopiedHintTask: Task<Void, Never>?
     private var agentHistoryTask: Task<Void, Never>?
+    private var agentSessionInfoTask: Task<Void, Never>?
     private var agentTurnTask: Task<Void, Never>?
     private var agentCompactTask: Task<Void, Never>?
     /// Chat 与 Agent 各自独立保留的对话，切换模式时不丢弃另一边内容。
@@ -159,6 +163,7 @@ final class LauncherViewModel: ObservableObject {
         fileSearchTask?.cancel()
         pathLookupTask?.cancel()
         agentHistoryTask?.cancel()
+        agentSessionInfoTask?.cancel()
         agentTurnTask?.cancel()
         agentCompactTask?.cancel()
     }
@@ -433,6 +438,10 @@ final class LauncherViewModel: ObservableObject {
         cancelAgentTurn(notifyServer: true)
         agentHistoryTask?.cancel()
         agentHistoryTask = nil
+        agentSessionInfoTask?.cancel()
+        agentSessionInfoTask = nil
+        isRefreshingAgentSessionInfo = false
+        agentSessionInfoError = nil
         agentCompactTask?.cancel()
         agentCompactTask = nil
         loadTask?.cancel()
@@ -797,13 +806,19 @@ final class LauncherViewModel: ObservableObject {
                     // 空会话（无轮次）回到胶囊并保持绑定该 session_id
                     self.agentSession = nil
                 } else {
-                    self.agentSession = QuickAISession(
+                    var restored = QuickAISession(
                         mode: .agent,
                         modelName: detail.model,
                         remoteSessionID: detail.sessionID,
                         turns: historyTurns
                     )
+                    restored.applySessionDetail(detail)
+                    self.agentSession = restored
                 }
+                self.agentSessionInfoTask?.cancel()
+                self.agentSessionInfoTask = nil
+                self.isRefreshingAgentSessionInfo = false
+                self.agentSessionInfoError = nil
                 self.syncActiveSession()
                 self.quickAIRestoreRequest &+= 1
             } catch is CancellationError {
@@ -853,6 +868,7 @@ final class LauncherViewModel: ObservableObject {
                 let result = try await manageAgentSession.compactSession(sessionID: sessionID)
                 guard !Task.isCancelled, let self else { return }
                 self.agentSession?.isCompacting = false
+                self.agentSession?.recordCompaction(result)
                 self.agentSession?.notice = Self.compactionMessage(
                     status: result.status,
                     tokensBefore: result.tokensBefore,
@@ -862,7 +878,7 @@ final class LauncherViewModel: ObservableObject {
                 if self.agentSession?.turns.isEmpty == true {
                     // 若本来是从胶囊直接压缩且没有本地轮次，顺手补齐云端历史让提示有上下文承载。
                     if let detail = try? await manageAgentSession.getSession(sessionID: sessionID) {
-                        self.agentSession?.modelName = detail.model
+                        self.agentSession?.applySessionDetail(detail)
                         self.agentSession?.prependHistoryTurns(Self.makeHistoryTurns(from: detail.turns))
                     }
                 }
@@ -877,6 +893,36 @@ final class LauncherViewModel: ObservableObject {
             }
         }
         agentCompactTask = task
+        return task
+    }
+
+    /// 无锁拉取当前云端 Agent 会话详情，刷新累计用量、缓存命中率与环境元信息（Popover 打开或点刷新时调用）。
+    @discardableResult
+    func refreshAgentSessionInfo() -> Task<Void, Never>? {
+        guard let manageAgentSession,
+              let sessionID = agentSession?.remoteSessionID else { return nil }
+        agentSessionInfoTask?.cancel()
+        isRefreshingAgentSessionInfo = true
+        agentSessionInfoError = nil
+
+        let task = Task { [weak self] in
+            do {
+                let detail = try await manageAgentSession.getSession(sessionID: sessionID)
+                guard !Task.isCancelled, let self, self.agentSession?.remoteSessionID == sessionID else { return }
+                self.agentSession?.applySessionDetail(detail)
+                self.isRefreshingAgentSessionInfo = false
+                self.agentSessionInfoTask = nil
+                self.syncActiveSession()
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, self.agentSession?.remoteSessionID == sessionID else { return }
+                self.agentSessionInfoError = LauncherErrorMessage.message(for: error)
+                self.isRefreshingAgentSessionInfo = false
+                self.agentSessionInfoTask = nil
+            }
+        }
+        agentSessionInfoTask = task
         return task
     }
 
@@ -1030,7 +1076,7 @@ final class LauncherViewModel: ObservableObject {
                     do {
                         let detail = try await manageAgentSession.getSession(sessionID: existingID)
                         guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
-                        self.agentSession?.modelName = detail.model
+                        self.agentSession?.applySessionDetail(detail)
                         let historyTurns = Self.makeHistoryTurns(from: detail.turns)
                         self.agentSession?.prependHistoryTurns(historyTurns)
                         self.syncActiveSession()
@@ -1053,8 +1099,7 @@ final class LauncherViewModel: ObservableObject {
                     let created = try await manageAgentSession.createSession()
                     guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
                     sessionID = created.sessionID
-                    self.agentSession?.remoteSessionID = created.sessionID
-                    self.agentSession?.modelName = created.model
+                    self.agentSession?.applySessionCreated(created)
                     self.persistAgentSessionID(created.sessionID)
                     if didRecreateExpiredSession {
                         self.agentSession?.notice = String(localized: "原云端会话不存在，已自动开启新会话。")
@@ -1077,8 +1122,7 @@ final class LauncherViewModel: ObservableObject {
                     self.clearPersistedAgentSessionID()
                     let created = try await manageAgentSession.createSession()
                     guard !Task.isCancelled, self.agentTurnGeneration == generation else { return }
-                    self.agentSession?.remoteSessionID = created.sessionID
-                    self.agentSession?.modelName = created.model
+                    self.agentSession?.applySessionCreated(created)
                     self.persistAgentSessionID(created.sessionID)
                     self.agentSession?.notice = String(localized: "原云端会话不存在，已自动开启新会话。")
                     self.syncActiveSession()
@@ -1131,8 +1175,8 @@ final class LauncherViewModel: ObservableObject {
 
     private func handleAgentEvent(_ event: AgentStreamEvent) {
         switch event {
-        case .turnStart(let sessionID, _, _, _):
-            agentSession?.remoteSessionID = sessionID
+        case .turnStart(let sessionID, _, _, let approvalMode):
+            agentSession?.recordTurnStart(sessionID: sessionID, approvalMode: approvalMode)
             syncActiveSession()
         case .reasoningDelta(let text):
             agentReasoningBuffer.append(text)
@@ -1178,10 +1222,11 @@ final class LauncherViewModel: ObservableObject {
                 reason: compaction.reason
             )
             syncActiveSession()
-        case .turnDone:
+        case .turnDone(let steps, let stopReason, let usage):
             agentReasoningBuffer.flush()
             agentTextBuffer.flush()
             agentSession?.pendingApproval = nil
+            agentSession?.recordTurnDone(steps: steps, stopReason: stopReason, usage: usage)
             agentSession?.lastTurn.state = .finished
             syncActiveSession()
         case .turnCancelled:
@@ -1227,6 +1272,10 @@ final class LauncherViewModel: ObservableObject {
             agentReasoningBuffer.discard()
             agentTextBuffer.discard()
         }
+        agentSessionInfoTask?.cancel()
+        agentSessionInfoTask = nil
+        isRefreshingAgentSessionInfo = false
+        agentSessionInfoError = nil
         agentCompactTask?.cancel()
         agentCompactTask = nil
         agentSession = nil
@@ -1336,6 +1385,10 @@ final class LauncherViewModel: ObservableObject {
     }
 
     static func formatTokenCount(_ tokens: Int) -> String {
+        if tokens >= 1_000_000 {
+            let mega = Double(tokens) / 1_000_000.0
+            return String(format: "%.2fM", mega)
+        }
         if tokens >= 1000 {
             let kilo = Double(tokens) / 1000.0
             return String(format: "%.1fk", kilo)

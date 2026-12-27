@@ -502,6 +502,185 @@ final class OIMateAgentTests: XCTestCase {
         await viewModel.startQuickAI()?.value
         XCTAssertEqual(viewModel.query, "")
         XCTAssertEqual(viewModel.quickAISession?.notice, "已压缩上下文：18.2k → 3.1k")
+        XCTAssertEqual(viewModel.quickAISession?.agentInfo?.prefixHash, "h2")
+    }
+
+    func testAgentSessionCapturesUsageAndMetadataAcrossTurnsRefreshAndCompact() async throws {
+        let stubAgent = StubAgentService()
+        stubAgent.createdSessionIDs = ["sess-metrics"]
+        let turn1Usage = AgentTokenUsage(
+            uncachedInputTokens: 800,
+            cacheReadTokens: 200,
+            cacheWriteTokens: 100,
+            outputTokens: 120,
+            promptTokens: 1100,
+            cacheHitRate: 200.0 / 1100.0
+        )
+        let turn2Usage = AgentTokenUsage(
+            uncachedInputTokens: 200,
+            cacheReadTokens: 1800,
+            cacheWriteTokens: 0,
+            outputTokens: 180,
+            promptTokens: 2000,
+            cacheHitRate: 0.9
+        )
+        let serverAuthoritativeUsage = AgentTokenUsage(
+            uncachedInputTokens: 1000,
+            cacheReadTokens: 2100,
+            cacheWriteTokens: 100,
+            outputTokens: 300,
+            promptTokens: 3200,
+            cacheHitRate: 2100.0 / 3200.0
+        )
+        stubAgent.streamEventsQueue = [
+            [
+                .turnStart(sessionID: "sess-metrics", turnID: "t1", mode: "agent", approvalMode: "manual"),
+                .textDelta("第一轮"),
+                .turnDone(steps: 2, stopReason: "end_turn", usage: turn1Usage),
+            ],
+            [
+                .turnStart(sessionID: "sess-metrics", turnID: "t2", mode: "agent", approvalMode: "manual"),
+                .textDelta("第二轮"),
+                .turnDone(steps: 3, stopReason: "end_turn", usage: turn2Usage),
+            ],
+        ]
+        stubAgent.sessionDetails["sess-metrics"] = AgentSessionDetail(
+            sessionID: "sess-metrics",
+            mode: "agent",
+            channel: "oi",
+            sessionKind: "interactive",
+            workspace: "/root/workspace",
+            model: "deepseek-v4",
+            createdAt: "2026-12-11T10:00:00Z",
+            updatedAt: "2026-12-11T10:02:00Z",
+            prefixHash: "abcdef123456",
+            approvalMode: "manual",
+            toolNames: ["shell", "read_file", "write_file"],
+            usage: serverAuthoritativeUsage,
+            turns: []
+        )
+        stubAgent.compactResult = AgentCompactResult(
+            sessionID: "sess-metrics",
+            status: "compacted",
+            tokensBefore: 18200,
+            tokensAfter: 3100,
+            reason: "",
+            notShorter: false,
+            warnings: [],
+            prefixHash: "compacted999"
+        )
+
+        let settingsStore = MemoryAppSettingsStore(initial: makeConfiguredSettings())
+        let viewModel = makeAgentLauncherViewModel(
+            agentService: stubAgent,
+            chatAnswerer: StubChatAnswerer(chunks: ["Chat OK"]),
+            settingsStore: settingsStore
+        )
+
+        // Chat 模式不携带 Agent 元信息
+        viewModel.switchQuickAIMode(to: .chat)
+        viewModel.query = "普通对话"
+        await viewModel.startQuickAI()?.value
+        XCTAssertNil(viewModel.quickAISession?.agentInfo)
+
+        // Agent 第 1 轮：创建会话元信息 + 本轮用量
+        viewModel.switchQuickAIMode(to: .agent)
+        viewModel.query = "第一问"
+        await viewModel.startQuickAI()?.value
+
+        let infoAfterTurn1 = try XCTUnwrap(viewModel.quickAISession?.agentInfo)
+        XCTAssertEqual(infoAfterTurn1.workspace, "/root/OIMate")
+        XCTAssertEqual(infoAfterTurn1.approvalMode, "manual")
+        XCTAssertEqual(infoAfterTurn1.prefixHash, "prefix")
+        XCTAssertEqual(infoAfterTurn1.toolNames, ["shell"])
+        XCTAssertEqual(infoAfterTurn1.lastTurnUsage, turn1Usage)
+        XCTAssertEqual(infoAfterTurn1.sessionUsage, turn1Usage)
+        XCTAssertEqual(infoAfterTurn1.displayUsage, turn1Usage)
+        XCTAssertEqual(infoAfterTurn1.lastTurnSteps, 2)
+        XCTAssertEqual(infoAfterTurn1.lastTurnStopReason, "end_turn")
+
+        // Agent 第 2 轮：本轮用量更新，累计用量本地累加，标题栏优先展示累计口径
+        viewModel.query = "第二问"
+        await viewModel.startQuickAI()?.value
+
+        let infoAfterTurn2 = try XCTUnwrap(viewModel.quickAISession?.agentInfo)
+        XCTAssertEqual(infoAfterTurn2.lastTurnUsage, turn2Usage)
+        XCTAssertEqual(infoAfterTurn2.sessionUsage, turn1Usage.adding(turn2Usage))
+        XCTAssertEqual(infoAfterTurn2.displayUsage, turn1Usage.adding(turn2Usage))
+        XCTAssertEqual(infoAfterTurn2.lastTurnSteps, 3)
+
+        // 手动刷新详情：以云端累计用量与元信息为准，同时保留最近一轮统计
+        await viewModel.refreshAgentSessionInfo()?.value
+        let infoAfterRefresh = try XCTUnwrap(viewModel.quickAISession?.agentInfo)
+        XCTAssertEqual(infoAfterRefresh.workspace, "/root/workspace")
+        XCTAssertEqual(infoAfterRefresh.prefixHash, "abcdef123456")
+        XCTAssertEqual(infoAfterRefresh.toolNames, ["shell", "read_file", "write_file"])
+        XCTAssertEqual(infoAfterRefresh.sessionUsage, serverAuthoritativeUsage)
+        XCTAssertEqual(infoAfterRefresh.displayUsage, serverAuthoritativeUsage)
+        XCTAssertEqual(infoAfterRefresh.lastTurnUsage, turn2Usage)
+        XCTAssertFalse(viewModel.isRefreshingAgentSessionInfo)
+        XCTAssertNil(viewModel.agentSessionInfoError)
+
+        // 手动压缩后更新 prefixHash
+        await viewModel.compactCurrentAgentSession()?.value
+        XCTAssertEqual(viewModel.quickAISession?.agentInfo?.prefixHash, "compacted999")
+    }
+
+    func testAgentHistorySelectionPopulatesSessionUsageAndMetadata() async throws {
+        let stubAgent = StubAgentService()
+        let summary = AgentSessionSummary(
+            sessionID: "sess-hist-usage",
+            mode: "agent",
+            channel: "oi",
+            sessionKind: "interactive",
+            workspace: "/root/workspace",
+            model: "deepseek-v4",
+            createdAt: "2026-12-11T10:00:00Z",
+            updatedAt: "2026-12-11T11:00:00Z",
+            eventCount: 2,
+            preview: "历史会话"
+        )
+        stubAgent.sessionDetails["sess-hist-usage"] = AgentSessionDetail(
+            sessionID: "sess-hist-usage",
+            mode: "agent",
+            channel: "oi",
+            sessionKind: "interactive",
+            workspace: "/root/workspace",
+            model: "deepseek-v4",
+            createdAt: "2026-12-11T10:00:00Z",
+            updatedAt: "2026-12-11T11:00:00Z",
+            prefixHash: "hist1234",
+            approvalMode: "auto",
+            toolNames: ["read_file", "shell"],
+            usage: Self.sampleUsage,
+            turns: [
+                AgentTurnHistoryItem(
+                    sequence: 1,
+                    createdAt: "2026-12-11T10:05:00Z",
+                    userMessage: "问",
+                    assistantMessage: "答",
+                    tools: []
+                ),
+            ]
+        )
+
+        let viewModel = makeAgentLauncherViewModel(
+            agentService: stubAgent,
+            settingsStore: MemoryAppSettingsStore(initial: makeConfiguredSettings())
+        )
+        await viewModel.selectAgentHistorySession(summary)?.value
+
+        let info = try XCTUnwrap(viewModel.quickAISession?.agentInfo)
+        XCTAssertEqual(info.workspace, "/root/workspace")
+        XCTAssertEqual(info.approvalMode, "auto")
+        XCTAssertEqual(info.prefixHash, "hist1234")
+        XCTAssertEqual(info.toolNames, ["read_file", "shell"])
+        XCTAssertNil(info.lastTurnUsage)
+        XCTAssertEqual(info.sessionUsage, Self.sampleUsage)
+        XCTAssertEqual(info.displayUsage, Self.sampleUsage)
+        XCTAssertEqual(LauncherViewModel.formatTokenCount(512), "512")
+        XCTAssertEqual(LauncherViewModel.formatTokenCount(18_200), "18.2k")
+        XCTAssertEqual(LauncherViewModel.formatTokenCount(1_250_000), "1.25M")
     }
 
     // MARK: - 设置页与持久化
